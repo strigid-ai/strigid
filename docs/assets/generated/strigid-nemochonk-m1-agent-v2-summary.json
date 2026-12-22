@@ -1,0 +1,29 @@
+{
+ "label": "strigid-nemochonk-m1-agent-v2",
+ "url": "http://127.0.0.1:8080",
+ "model": "nemochonk-nano-95b-a7b",
+ "started": "2026-12-20T21:32:04+0000",
+ "health_status": 200,
+ "health": {
+  "status": "ok"
+ },
+ "chars_per_token": 3.129,
+ "agent": {
+  "cold_first_turn": {
+   "prompt_tokens": 24874.5,
+   "ttft_s": 11.11,
+   "wall_s": 12.81
+  },
+  "warm_turn": {
+   "n": 16,
+   "prompt_tokens_last": 38073,
+   "ttft_s": 0.74,
+   "wall_s": 2.91,
+   "ttft_s_max": 0.827,
+   "completion_tokens": 141.5,
+   "tool_call_turns": 13
+  },
+  "errors": 0
+ },
+ "elapsed_s": 77
+}

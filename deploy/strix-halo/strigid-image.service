@@ -1,0 +1,51 @@
+# Optional co-resident MiniMax-H3-Image sidecar (`/etc/systemd/system/strigid-image.service`).
+#
+# Enters `strigid.service`'s isolated `Internal=true` Podman network namespace on
+# `127.0.0.1:18733` (`nsenter -n`), drops privileges to your unprivileged service
+# UID/GID + `render,video` groups (`setpriv`), and runs `stable-diffusion.cpp`
+# `sd-server` (Vulkan RADV `gfx1151`) with `--weight-residency-ttl 60` so
+# MiniMax-H3-Image occupies <30 MiB RSS when idle, loads on demand when Strigid's
+# `StrigidMemoryArbiter` admits `/v1/images/{generations,edits}`, and unloads 60 s
+# after completion without unloading the 95B LLM.
+#
+# Adjust `--reuid`, `--regid`, `--groups`, and `/opt/sd/bin/sd-server` to match your host,
+# and uncomment `Wants=strigid-image.service` + `STRIGID_IMAGE_*` in `strigid.container`.
+[Unit]
+Description=On-demand MiniMax-H3-Image backend for Strigid (isolated netns 127.0.0.1:18733, 60s TTL)
+After=strigid.service
+BindsTo=strigid.service
+PartOf=strigid.service
+ConditionPathExists=/models/minimax-h3-image/minimax_h3_image_pruned_int8_convrot.safetensors
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -ec '\
+  mpid=$$(/usr/bin/systemctl show -p MainPID --value strigid.service); \
+  pid=""; \
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do \
+    read -r pid _ < "/proc/$$mpid/task/$$mpid/children" 2>/dev/null || true; \
+    [ -n "$$pid" ] && [ "$$pid" != "0" ] && break; \
+    sleep 0.2; \
+  done; \
+  [ -n "$$pid" ] && [ "$$pid" != "0" ]; \
+  exec /usr/bin/nsenter -t "$$pid" -n \
+    /usr/bin/setpriv --reuid=999 --regid=983 --groups=991,44 \
+      --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
+    /usr/bin/env HOME=/tmp \
+    /opt/sd/bin/sd-server \
+      --listen-ip 127.0.0.1 --listen-port 18733 \
+      --diffusion-model /models/minimax-h3-image/minimax_h3_image_pruned_int8_convrot.safetensors \
+      --llm /models/minimax-h3-image/qwen3vl_32b_minimax_h3-Q4_K_M.gguf \
+      --vae /models/minimax-h3-image/minimax_h3_image_vae_fp16.safetensors \
+      --sigmas minimax-h3-image \
+      --weight-residency-ttl 60 \
+      --offload-to-cpu \
+      --vae-tiling \
+      --steps 6 \
+      --cfg-scale 1.0'
+Restart=no
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadOnlyPaths=/models
+TimeoutStopSec=30

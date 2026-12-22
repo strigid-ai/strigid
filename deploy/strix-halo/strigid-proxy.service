@@ -1,0 +1,11 @@
+# Companion `systemd-socket-proxyd` unit for `strigid-proxy.socket`
+# (`/etc/systemd/system/strigid-proxy.service`).
+[Unit]
+Description=Strigid port 8080 -> 10.89.54.10:8735 socket proxy
+Requires=strigid.service strigid-proxy.socket
+After=strigid.service strigid-proxy.socket
+
+[Service]
+ExecStart=/lib/systemd/systemd-socket-proxyd --exit-idle-time=5min 10.89.54.10:8735
+PrivateTmp=yes
+PrivateNetwork=no

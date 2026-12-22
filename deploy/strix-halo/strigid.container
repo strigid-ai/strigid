@@ -1,0 +1,63 @@
+# Example Podman Quadlet (`/etc/containers/systemd/strigid.container`) for
+# AMD Strix Halo (Ryzen AI Max+ 395 / Radeon 8060S gfx1151, 128 GB unified RAM).
+#
+# Before starting:
+#   1. Copy `strigid.network` and `strigid.container` to `/etc/containers/systemd/`,
+#      and `strigid-proxy.{socket,service}` to `/etc/systemd/system/`.
+#   2. Create `/etc/strigid/api-keys` (one Bearer token per line, mode 0640; `#`
+#      comments and blank lines are ignored), OR remove the `/etc/strigid/api-keys`
+#      `Volume=`, `STRIGID_API_KEY_FILE`, and `--api-key-file` flag for local-only
+#      unauthenticated operation.
+#   3. Adjust `User=`, `Group=`, and `GroupAdd=` below to match your host's
+#      unprivileged service user and numeric `render` / `video` group IDs
+#      (`id <service-user>` and `getent group render video`).
+[Unit]
+Description=Strigid (clean-room Strix Halo engine for Mistral 5 Nano / NemoChonk-Nano-95B-A7B)
+After=network-online.target local-fs.target
+RequiresMountsFor=/models
+Wants=strigid-proxy.socket
+# Uncomment if also installing `strigid-image.service` for co-resident MiniMax-H3-Image:
+# Wants=strigid-image.service
+
+[Container]
+Image=localhost/strigid:active
+Pull=never
+ContainerName=strigid
+Network=strigid.network:ip=10.89.54.10
+# Replace 999:983 with your unprivileged service UID:GID, and 991 / 44 with
+# your host's numeric `render` and `video` GIDs (`getent group render video`):
+User=999
+Group=983
+GroupAdd=991
+GroupAdd=44
+AddDevice=/dev/kfd
+AddDevice=/dev/dri
+DropCapability=ALL
+PodmanArgs=--ipc=host
+Ulimit=memlock=-1:-1
+Volume=/models/nemochonk-nano-95b-a7b:/models:ro
+Volume=/etc/strigid/api-keys:/run/strigid-api-keys:ro
+Environment=HOME=/tmp
+Environment=STRIGID_API_KEY_FILE=/run/strigid-api-keys
+Environment=STRIGID_ACCEPT_ANY_MODEL=1
+Environment=STRIGID_THINKING_ANSWER_ROOM=1024
+Environment=STRIGID_NEMOCHONK_MEDIUM_EFFORT=low
+Environment=STRIGID_NEMOCHONK_DEFAULT_EFFORT=low
+# Optional 128 MiB OS-page-cached n-gram table (safe to leave set; ignored if file is absent):
+Environment=STRIGID_NGRAM_PATH=/models/nemochonk.sngram
+# Optional co-resident MiniMax-H3-Image hand-off via `strigid-image.service`
+# (joins this container's isolated network namespace on 127.0.0.1:18733):
+# Environment=STRIGID_HARD_RAM_FLOOR_MIB=6144
+# Environment=STRIGID_IMAGE_FREE_TARGET_MIB=16384
+# Environment=STRIGID_IMAGE_BACKEND_URL=http://127.0.0.1:18733
+# Environment=STRIGID_IMAGE_MODEL_ID=minimax-h3-image
+Exec=serve --host 0.0.0.0 --port 8735 --sessions 4 --max-request-bytes 33554432 --api-key-file /run/strigid-api-keys llm --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf --mmproj /models/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf --served-model-name nemochonk-nano-95b-a7b --accept-any-model --context 262144 --max-tokens 32768 --reasoning-budget 2048 --thinking-answer-room 1024 --cache-ram-bytes 17179869184 --speculative mtp
+StopTimeout=120
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=900
+TimeoutStopSec=150
+
+[Install]
+WantedBy=multi-user.target

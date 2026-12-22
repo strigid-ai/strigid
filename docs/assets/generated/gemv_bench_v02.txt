@@ -1,0 +1,65 @@
+gdp_proj     n= 18528 k= 3072 rows= 1    274.1 us  220.6 GB/s
+gdp_proj     n= 18528 k= 3072 rows= 2    267.3 us  226.2 GB/s
+gdp_proj     n= 18528 k= 3072 rows= 3    264.5 us  228.6 GB/s
+gdp_proj     n= 18528 k= 3072 rows= 4    266.1 us  227.2 GB/s
+gdp_proj     n= 18528 k= 3072 rows= 8    273.8 us  220.9 GB/s
+gdp_out      n=  3072 k= 1536 rows= 1     23.8 us  211.0 GB/s
+gdp_out      n=  3072 k= 1536 rows= 2     24.0 us  209.0 GB/s
+gdp_out      n=  3072 k= 1536 rows= 3     24.8 us  202.1 GB/s
+gdp_out      n=  3072 k= 1536 rows= 4     25.5 us  196.5 GB/s
+gdp_out      n=  3072 k= 1536 rows= 8     31.6 us  158.6 GB/s
+mqa_proj     n=  4736 k= 3072 rows= 1     74.7 us  207.0 GB/s
+mqa_proj     n=  4736 k= 3072 rows= 2     75.4 us  205.0 GB/s
+mqa_proj     n=  4736 k= 3072 rows= 3     75.6 us  204.4 GB/s
+mqa_proj     n=  4736 k= 3072 rows= 4     75.9 us  203.8 GB/s
+mqa_proj     n=  4736 k= 3072 rows= 8     78.8 us  196.2 GB/s
+mqa_out      n=  3072 k= 4096 rows= 1     60.2 us  221.9 GB/s
+mqa_out      n=  3072 k= 4096 rows= 2     61.5 us  217.2 GB/s
+mqa_out      n=  3072 k= 4096 rows= 3     68.2 us  196.1 GB/s
+mqa_out      n=  3072 k= 4096 rows= 4     70.6 us  189.4 GB/s
+mqa_out      n=  3072 k= 4096 rows= 8     75.4 us  177.3 GB/s
+dense_up     n= 12288 k= 3072 rows= 1    182.9 us  219.3 GB/s
+dense_up     n= 12288 k= 3072 rows= 2    180.6 us  222.1 GB/s
+dense_up     n= 12288 k= 3072 rows= 3    177.6 us  225.9 GB/s
+dense_up     n= 12288 k= 3072 rows= 4    180.0 us  222.9 GB/s
+dense_up     n= 12288 k= 3072 rows= 8    185.0 us  216.7 GB/s
+dense_down   n=  3072 k=12288 rows= 1    186.1 us  215.5 GB/s
+dense_down   n=  3072 k=12288 rows= 2    191.0 us  210.0 GB/s
+dense_down   n=  3072 k=12288 rows= 3    177.8 us  225.5 GB/s
+dense_down   n=  3072 k=12288 rows= 4    190.9 us  210.1 GB/s
+dense_down   n=  3072 k=12288 rows= 8    212.6 us  188.7 GB/s
+up_shexp     n=  4096 k= 3072 rows= 1     61.5 us  217.2 GB/s
+up_shexp     n=  4096 k= 3072 rows= 2     61.8 us  216.5 GB/s
+up_shexp     n=  4096 k= 3072 rows= 3     65.5 us  204.2 GB/s
+up_shexp     n=  4096 k= 3072 rows= 4     68.1 us  196.2 GB/s
+up_shexp     n=  4096 k= 3072 rows= 8     73.4 us  182.1 GB/s
+down_shexp   n=  3072 k= 4096 rows= 1     60.2 us  221.9 GB/s
+down_shexp   n=  3072 k= 4096 rows= 2     63.2 us  211.6 GB/s
+down_shexp   n=  3072 k= 4096 rows= 3     70.2 us  190.6 GB/s
+down_shexp   n=  3072 k= 4096 rows= 4     71.2 us  187.8 GB/s
+down_shexp   n=  3072 k= 4096 rows= 8     75.4 us  177.4 GB/s
+latent_down  n=   768 k= 3072 rows= 1     13.5 us  185.4 GB/s
+latent_down  n=   768 k= 3072 rows= 2     14.1 us  178.3 GB/s
+latent_down  n=   768 k= 3072 rows= 3     14.3 us  175.7 GB/s
+latent_down  n=   768 k= 3072 rows= 4     14.3 us  174.9 GB/s
+latent_down  n=   768 k= 3072 rows= 8     18.3 us  137.2 GB/s
+latent_up    n=  3072 k=  768 rows= 1     13.3 us  188.2 GB/s
+latent_up    n=  3072 k=  768 rows= 2     13.7 us  183.6 GB/s
+latent_up    n=  3072 k=  768 rows= 3     15.5 us  161.4 GB/s
+latent_up    n=  3072 k=  768 rows= 4     17.0 us  147.8 GB/s
+latent_up    n=  3072 k=  768 rows= 8     23.4 us  107.2 GB/s
+idx_q_b      n=   512 k= 3072 rows= 1      9.6 us  174.2 GB/s
+idx_q_b      n=   512 k= 3072 rows= 2     10.0 us  167.4 GB/s
+idx_q_b      n=   512 k= 3072 rows= 3     10.6 us  157.0 GB/s
+idx_q_b      n=   512 k= 3072 rows= 4     10.9 us  153.8 GB/s
+idx_q_b      n=   512 k= 3072 rows= 8     15.8 us  105.5 GB/s
+eh_proj      n=  3072 k= 6144 rows= 1     99.0 us  202.5 GB/s
+eh_proj      n=  3072 k= 6144 rows= 2    105.7 us  189.7 GB/s
+eh_proj      n=  3072 k= 6144 rows= 3     94.1 us  213.0 GB/s
+eh_proj      n=  3072 k= 6144 rows= 4    100.5 us  199.4 GB/s
+eh_proj      n=  3072 k= 6144 rows= 8    111.4 us  180.0 GB/s
+head         n=262144 k= 3072 rows= 1   3951.3 us  216.5 GB/s
+head         n=262144 k= 3072 rows= 2   3682.6 us  232.3 GB/s
+head         n=262144 k= 3072 rows= 3   3620.1 us  236.4 GB/s
+head         n=262144 k= 3072 rows= 4   3655.3 us  234.1 GB/s
+head         n=262144 k= 3072 rows= 8   3726.6 us  229.6 GB/s

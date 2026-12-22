@@ -1,0 +1,22 @@
+{
+  "math": {
+    "content": "47 \u00d7 70 + 15 = 3290 + 15 = **3305**",
+    "reasoning": "I need to respond with one line arithmetic and final integer. 47*70=3290, +15=3305. Perhaps \"47 \u00d7 70 + 15 = 3290 + 15 = 3305\" one line. Ensure final integer.",
+    "tps": 85.71716071683737
+  },
+  "code": {
+    "content": "def merge_intervals(intervals):\n    merged = []\n    for start, end in sorted(intervals):\n        if merged and start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n    return merged",
+    "reasoning": "I'll respond with code only, concise Python function merge_intervals(intervals) merges overlapping [start,end] pairs. Should decide semantics touching intervals? Usually overlapping if next start <= current end, merges touching too. Could use sorted intervals, output list lists. Handle empty. Code only no markdown? User says code only, likely raw code. Make sure it's concise. Could:\n\ndef merge_intervals(intervals):\n    merged = []\n    for start, end in sorted(intervals):\n        if merged and start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)\n        else:\n            merged.append([start, end])\n    return merged\n\nThis assumes valid start<=end. Fine. Could sorted(intervals) sorts tuples. Output lists. Code only.",
+    "tps": 85.33535619717918
+  },
+  "logic": {
+    "content": "The ball costs $0.05. The bat costs $1.05, which is $1.00 more.",
+    "reasoning": "I'll respond to the classic bat and ball problem. Should have two short sentences. Ball 0.05, bat 1.05. I'll respond in two short sentences. \"The ball costs $0.05. The bat costs $1.05, which is $1.00 more.\" Ensure exactly two short sentences.",
+    "tps": 80.4655181551618
+  },
+  "json": {
+    "content": "{\"primes\":[2,3,5,7,11,13],\"sum\":41}",
+    "reasoning": "I'll respond with JSON only. Primes less than 15: 2,3,5,7,11,13 sum 41. Compact.",
+    "tps": 86.51272857690228
+  }
+}

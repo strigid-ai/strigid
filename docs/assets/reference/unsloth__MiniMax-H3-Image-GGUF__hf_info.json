@@ -1,0 +1,179 @@
+{
+  "_id": "6af5aa75ff7a3f4bfbec18ba",
+  "id": "unsloth/MiniMax-H3-Image-GGUF",
+  "private": false,
+  "pipeline_tag": "text-to-image",
+  "library_name": "gguf",
+  "tags": [
+    "gguf",
+    "unsloth",
+    "quantized",
+    "stable-diffusion.cpp",
+    "minimax-h3",
+    "image-generation",
+    "image-editing",
+    "text-to-image",
+    "en",
+    "base_model:MiniMaxAI/MiniMax-H3-Image",
+    "base_model:quantized:MiniMaxAI/MiniMax-H3-Image",
+    "license:other",
+    "region:us"
+  ],
+  "downloads": 794699,
+  "likes": 81,
+  "modelId": "unsloth/MiniMax-H3-Image-GGUF",
+  "author": "unsloth",
+  "sha": "0d25c7349e007529691bbc0f4426b579fce7de01",
+  "lastModified": "2026-11-19T06:40:25.000Z",
+  "gated": false,
+  "disabled": false,
+  "widgetData": [
+    {
+      "text": "a wide photoreal landscape of a glacial lake in the mountains at sunrise, mist over still turquoise water, pine forest on the shore, snow-capped peaks reflected in the lake, golden light, sharp detail",
+      "output": {
+        "url": "https://huggingface.co/unsloth/MiniMax-H3-Image-GGUF/resolve/main/assets/lake.png"
+      }
+    },
+    {
+      "text": "a storefront sign that says \"UNSLOTH\" in bold clean letters, daytime, sharp focus",
+      "output": {
+        "url": "https://huggingface.co/unsloth/MiniMax-H3-Image-GGUF/resolve/main/assets/sign.png"
+      }
+    },
+    {
+      "text": "a close-up of two human hands carefully folding an origami crane, anatomically correct fingers, soft studio light",
+      "output": {
+        "url": "https://huggingface.co/unsloth/MiniMax-H3-Image-GGUF/resolve/main/assets/origami.png"
+      }
+    }
+  ],
+  "model-index": null,
+  "config": {},
+  "cardData": {
+    "base_model": [
+      "MiniMaxAI/MiniMax-H3-Image"
+    ],
+    "base_model_relation": "quantized",
+    "library_name": "gguf",
+    "tags": [
+      "gguf",
+      "unsloth",
+      "quantized",
+      "stable-diffusion.cpp",
+      "minimax-h3",
+      "image-generation",
+      "image-editing",
+      "text-to-image"
+    ],
+    "license": "other",
+    "license_name": "minimax-h3-image-community-license-agreement",
+    "license_link": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE",
+    "language": [
+      "en"
+    ],
+    "pipeline_tag": "text-to-image",
+    "widget": [
+      {
+        "text": "a wide photoreal landscape of a glacial lake in the mountains at sunrise, mist over still turquoise water, pine forest on the shore, snow-capped peaks reflected in the lake, golden light, sharp detail",
+        "output": {
+          "url": "https://huggingface.co/unsloth/MiniMax-H3-Image-GGUF/resolve/main/assets/lake.png"
+        }
+      },
+      {
+        "text": "a storefront sign that says \"UNSLOTH\" in bold clean letters, daytime, sharp focus",
+        "output": {
+          "url": "https://huggingface.co/unsloth/MiniMax-H3-Image-GGUF/resolve/main/assets/sign.png"
+        }
+      },
+      {
+        "text": "a close-up of two human hands carefully folding an origami crane, anatomically correct fingers, soft studio light",
+        "output": {
+          "url": "https://huggingface.co/unsloth/MiniMax-H3-Image-GGUF/resolve/main/assets/origami.png"
+        }
+      }
+    ]
+  },
+  "gguf": {
+    "total": 20113670232,
+    "architecture": "hyvid",
+    "totalFileSize": 7748879072
+  },
+  "siblings": [
+    {
+      "rfilename": ".gitattributes"
+    },
+    {
+      "rfilename": "LICENSE"
+    },
+    {
+      "rfilename": "NOTICE"
+    },
+    {
+      "rfilename": "README.md"
+    },
+    {
+      "rfilename": "assets/edit_podcast.png"
+    },
+    {
+      "rfilename": "assets/edit_reference.png"
+    },
+    {
+      "rfilename": "assets/lake.png"
+    },
+    {
+      "rfilename": "assets/origami.png"
+    },
+    {
+      "rfilename": "assets/sign.png"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q2_K.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q3_K_M.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q3_K_S.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q4_K_M.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q4_K_S.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q5_K_M.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q5_K_S.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q6_K.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-Q8_0.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-UD-Q2_K_XL.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-UD-Q3_K_XL.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-UD-Q4_K_XL.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-UD-Q5_K_XL.gguf"
+    },
+    {
+      "rfilename": "minimax_h3_image_pruned-UD-Q6_K_XL.gguf"
+    }
+  ],
+  "spaces": [
+    "beatsamplas/minimax-h3-image-demo"
+  ],
+  "createdAt": "2026-11-12T12:00:53.000Z",
+  "usedStorage": 185068367671,
+  "hashAlgorithm": "sha1",
+  "storageVersion": 1
+}

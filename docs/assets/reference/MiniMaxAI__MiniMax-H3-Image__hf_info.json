@@ -1,0 +1,460 @@
+{
+  "_id": "6ae9807c5453e920d15fe8f4",
+  "id": "MiniMaxAI/MiniMax-H3-Image",
+  "private": false,
+  "pipeline_tag": "text-to-image",
+  "library_name": "minimax-h3",
+  "tags": [
+    "minimax-h3",
+    "diffusers",
+    "safetensors",
+    "text-to-image",
+    "image-to-image",
+    "image-editing",
+    "image-generation",
+    "en",
+    "base_model:MiniMaxAI/MiniMax-H3",
+    "base_model:finetune:MiniMaxAI/MiniMax-H3",
+    "license:other",
+    "region:us"
+  ],
+  "downloads": 910434,
+  "likes": 1678,
+  "modelId": "MiniMaxAI/MiniMax-H3-Image",
+  "author": "MiniMaxAI",
+  "sha": "8ced60068623def5b74b4d10558117cb61d6482d",
+  "lastModified": "2026-11-16T10:00:08.000Z",
+  "gated": false,
+  "disabled": false,
+  "model-index": null,
+  "config": {},
+  "cardData": {
+    "pipeline_tag": "text-to-image",
+    "license": "other",
+    "license_name": "minimax-h3-image-community-license-agreement",
+    "license_link": "LICENSE",
+    "library_name": "minimax-h3",
+    "language": [
+      "en"
+    ],
+    "tags": [
+      "text-to-image",
+      "image-to-image",
+      "image-editing",
+      "image-generation",
+      "minimax-h3",
+      "diffusers"
+    ],
+    "base_model": [
+      "MiniMaxAI/MiniMax-H3"
+    ]
+  },
+  "siblings": [
+    {
+      "rfilename": ".gitattributes"
+    },
+    {
+      "rfilename": "LICENSE"
+    },
+    {
+      "rfilename": "README.md"
+    },
+    {
+      "rfilename": "assets/minimax-h3-image.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/art.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/char.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/edit_map.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/edit_multi.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/edit_render.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/photo.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/scene.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/surreal.jpg"
+    },
+    {
+      "rfilename": "assets/showcase/text.jpg"
+    },
+    {
+      "rfilename": "assets/showcase_hero.jpg"
+    },
+    {
+      "rfilename": "assets/workflow_edit.jpg"
+    },
+    {
+      "rfilename": "assets/workflow_t2i.jpg"
+    },
+    {
+      "rfilename": "examples/api_generate.py"
+    },
+    {
+      "rfilename": "examples/context_ir.py"
+    },
+    {
+      "rfilename": "examples/edit.py"
+    },
+    {
+      "rfilename": "examples/instruction.edit.txt"
+    },
+    {
+      "rfilename": "examples/instruction.t2i.txt"
+    },
+    {
+      "rfilename": "examples/prompt.edit.txt"
+    },
+    {
+      "rfilename": "examples/reference1.png"
+    },
+    {
+      "rfilename": "examples/request.t2i.json"
+    },
+    {
+      "rfilename": "examples/revised_prompt.edit.txt"
+    },
+    {
+      "rfilename": "examples/revised_prompt.t2i.txt"
+    },
+    {
+      "rfilename": "examples/revised_size.edit.txt"
+    },
+    {
+      "rfilename": "examples/revised_size.t2i.txt"
+    },
+    {
+      "rfilename": "examples/t2i.py"
+    },
+    {
+      "rfilename": "model_index.json"
+    },
+    {
+      "rfilename": "modular_model_index.json"
+    },
+    {
+      "rfilename": "pdd_config.json"
+    },
+    {
+      "rfilename": "pdd_fused_heads.safetensors"
+    },
+    {
+      "rfilename": "processor/chat_template.json"
+    },
+    {
+      "rfilename": "processor/merges.txt"
+    },
+    {
+      "rfilename": "processor/preprocessor_config.json"
+    },
+    {
+      "rfilename": "processor/tokenizer.json"
+    },
+    {
+      "rfilename": "processor/tokenizer_config.json"
+    },
+    {
+      "rfilename": "processor/video_preprocessor_config.json"
+    },
+    {
+      "rfilename": "processor/vocab.json"
+    },
+    {
+      "rfilename": "scheduler/scheduler_config.json"
+    },
+    {
+      "rfilename": "text_encoder/chat_template.json"
+    },
+    {
+      "rfilename": "text_encoder/config.json"
+    },
+    {
+      "rfilename": "text_encoder/merges.txt"
+    },
+    {
+      "rfilename": "text_encoder/model-00001-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00002-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00003-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00004-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00005-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00006-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00007-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00008-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00009-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00010-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00011-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00012-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00013-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model-00014-of-00014.safetensors"
+    },
+    {
+      "rfilename": "text_encoder/model.safetensors.index.json"
+    },
+    {
+      "rfilename": "text_encoder/preprocessor_config.json"
+    },
+    {
+      "rfilename": "text_encoder/tokenizer.json"
+    },
+    {
+      "rfilename": "text_encoder/tokenizer_config.json"
+    },
+    {
+      "rfilename": "text_encoder/video_preprocessor_config.json"
+    },
+    {
+      "rfilename": "text_encoder/vocab.json"
+    },
+    {
+      "rfilename": "tokenizer/merges.txt"
+    },
+    {
+      "rfilename": "tokenizer/tokenizer.json"
+    },
+    {
+      "rfilename": "tokenizer/tokenizer_config.json"
+    },
+    {
+      "rfilename": "tokenizer/vocab.json"
+    },
+    {
+      "rfilename": "transformer/config.json"
+    },
+    {
+      "rfilename": "transformer/model-00001-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00002-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00003-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00004-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00005-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00006-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00007-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00008-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00009-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00010-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00011-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model-00012-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer/model.safetensors.index.json"
+    },
+    {
+      "rfilename": "transformer_diffusers/config.json"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00001-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00002-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00003-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00004-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00005-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00006-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00007-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00008-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00009-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00010-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00011-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model-00012-of-00012.safetensors"
+    },
+    {
+      "rfilename": "transformer_diffusers/diffusion_pytorch_model.safetensors.index.json"
+    },
+    {
+      "rfilename": "vae/config.json"
+    },
+    {
+      "rfilename": "vae/diffusion_pytorch_model.safetensors"
+    },
+    {
+      "rfilename": "vae_diffusers/config.json"
+    },
+    {
+      "rfilename": "vae_diffusers/diffusion_pytorch_model.safetensors"
+    }
+  ],
+  "spaces": [
+    "MiniMaxAI/minimax-h3-image",
+    "baka999/MiniMax-H3-Image-MysticXXX-V5",
+    "jacksrim/MiniMax-H3-Image",
+    "RioShiina/ImageGen",
+    "hugging-apps/minimax-h3-image-character-swap",
+    "baka999/MiniMax-H3-Image-MysticXXX-V5-Fast",
+    "HikariDawn/CodecOPSD-H3-Image",
+    "jacobwhang/MiniMaxH3MysticXXX",
+    "STA2000/minimax-h3-image-character-swap",
+    "dfsdfdsd333/minimax-h3-image-character-swap",
+    "Naziwarfanss9797/minimax-h3-image-character-swap",
+    "TerryCase660/minimax-h3-image",
+    "hugging-apps/minimax-h3-image-pose-transfer",
+    "akhaliq/minimax-h3-image-2step",
+    "P-ShawsterFR/minimax-h3-image-character-swap",
+    "vml12/minimax-h3-image-studio",
+    "CozyByte/minimax-h3-image-encoder",
+    "obsxrver/minimax-h3-image",
+    "ibyteohdear/miniMAX-image",
+    "Garfield7838/123",
+    "Recodary1970/enhancerdjjdjd",
+    "Shammuk/minimax-h3-image-demo",
+    "JosueTheWall/minimax-h3-image",
+    "asdsa22/minimax-h3-image-studio",
+    "CozyByte/minimax-h3-image-studio",
+    "Farisbshg/minimax-h3-image-comfy-demo",
+    "eneo11/minimax-h3-image-demo",
+    "Mifghjgh/MiniMax-H3-Image-GGUF-Demo",
+    "Maynor996/minimax-h3-image-w4a8",
+    "ShamblesGambler/minimax-h3-image-studio",
+    "wolftaz/MiniMax-H3-Image-Demo",
+    "yujel/minimax-h3-image-gguf",
+    "yingzhac/MiniMax-H3-Image-INT8",
+    "aces/minimax-h3-image",
+    "P-ShawsterFR/ImageGen",
+    "X-HighVoltage-X/minimax-h3-image",
+    "cash234k/minimax-h3-image",
+    "Mkprotrader/minimax-h3-image",
+    "sfsf345323ed/Minimg-Fast",
+    "Ultronprime/h3-image-encoder",
+    "Ultronprime/photo-person-swap-h3",
+    "kayquer/h3-game-textures",
+    "kayquer/h3-image-encoder",
+    "obsxrver/minimax-h3-image-encoder",
+    "TY19980928/My_ImageGen",
+    "JM-Rib/First_agent_template",
+    "Azure99/minimax-h3-image",
+    "SherlockRamos/minimax-h3-image",
+    "guoxuezhao/minimax-h3-image-studio",
+    "n8n999/minimax-h3-image",
+    "S0nderPrjct/minimax-h3-image-demo",
+    "sayediwan/minimax-h3-image-studio",
+    "logux01/minimax-h3-image-demo",
+    "arex786/minimax-h3-image",
+    "Raksss221/minimax-h3-image-demo",
+    "aussiemarketing/minimax-h3-image-demo",
+    "MandyDeep/ImageGen",
+    "fffiloni/hf-picks",
+    "SANDDIDIT/sand-ups-h3-image-mlc-demo",
+    "asd231qe/minimax-h3-image",
+    "seondicat/minimax-h3-image-demo",
+    "oldwwwwwwwwwwwwwww/ai-studio",
+    "jadeltheprince/minimax-h3-image-demo",
+    "mn1236677/MiniMax-H3-Image-GGUF-Demo",
+    "ReymaSEl/minimax-h3-image",
+    "hefan970315/minimax-h3-image-demo",
+    "ghjjhv/h3img-lab",
+    "stringerella/minimax-h3-image",
+    "fffiloni/minimax-h3-image-affine",
+    "faridhsv/minimax-h3-image-demo",
+    "Jma32/minimax-h3-image-demo",
+    "zHao95/MiniMax-H3-Image-Demo",
+    "djdjdjdejcj/mini-max-h3-demo",
+    "RajaSr/minimax-h3-image-character-swap",
+    "ThunderingCondor702/minimax-h3-image",
+    "Infinix-ai/minimax-h3-image-to-image",
+    "ggago/minimax-h3-image",
+    "cemalgnlts/minimax-h3-image",
+    "cemalgnlts/minimax-h3-image-encoder",
+    "ericman2000/minimax-h3-image",
+    "retroemu98/ImageGen",
+    "nch8008/m3i",
+    "nch8008/m3ii",
+    "Gramlin/Image",
+    "Si1verFox2/Si1verFox2",
+    "user9874/minimax-h3-image",
+    "Kanameishi/ImageGen",
+    "aproxtimedev/MiniMax-H3-Image-MysticXXX-V5",
+    "mkcodepy/minimax-h3-image",
+    "qayotik/ImageGen",
+    "UrchinKing/MiniMax-H3-Image",
+    "hecramco/MiniMax-H3-Image",
+    "ihdori/MiniMax-H3-Image",
+    "christoph2/MiniMax-H3-Image",
+    "sibjac/MiniMax-H3-Image",
+    "sakai1231/MiniMax-H3-Image",
+    "Martin7374/h3-studio",
+    "brax10/minimax-h3-image",
+    "jhfghh/MiniMax-H3-Image",
+    "noahfinal6/minimax-h3-space"
+  ],
+  "createdAt": "2026-11-03T06:34:36.000Z",
+  "usedStorage": 203982979645,
+  "hashAlgorithm": "sha1",
+  "storageVersion": 1
+}

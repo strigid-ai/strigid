@@ -1,0 +1,203 @@
+{
+  "_id": "6b25189e1cf7f5daac4a5a81",
+  "id": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+  "private": false,
+  "tags": [
+    "gguf",
+    "unsloth",
+    "mistral",
+    "en",
+    "fr",
+    "de",
+    "es",
+    "pt",
+    "it",
+    "ja",
+    "ko",
+    "ru",
+    "zh",
+    "ar",
+    "fa",
+    "id",
+    "ms",
+    "ne",
+    "pl",
+    "ro",
+    "sr",
+    "sv",
+    "tr",
+    "uk",
+    "vi",
+    "hi",
+    "bn",
+    "bg",
+    "hr",
+    "cs",
+    "da",
+    "nl",
+    "et",
+    "fi",
+    "el",
+    "hu",
+    "ga",
+    "lv",
+    "lt",
+    "mt",
+    "sk",
+    "sl",
+    "th",
+    "he",
+    "ta",
+    "te",
+    "kn",
+    "ml",
+    "mr",
+    "gu",
+    "ur",
+    "or",
+    "base_model:mistralai/NemoChonk-Nano-95B-A7B-Preview",
+    "base_model:quantized:mistralai/NemoChonk-Nano-95B-A7B-Preview",
+    "license:other",
+    "endpoints_compatible",
+    "region:us",
+    "imatrix",
+    "conversational"
+  ],
+  "downloads": 1597000,
+  "likes": 322,
+  "modelId": "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+  "author": "unsloth",
+  "sha": "230bd63684ec5070de38c6feecec8ce2767de429",
+  "lastModified": "2026-12-19T11:15:38.000Z",
+  "gated": false,
+  "disabled": false,
+  "model-index": null,
+  "config": {},
+  "cardData": {
+    "license": "other",
+    "license_name": "mistral-5-ecosystem-open-weight-license",
+    "license_link": "LICENSE.md",
+    "language": [
+      "en",
+      "fr",
+      "de",
+      "es",
+      "pt",
+      "it",
+      "ja",
+      "ko",
+      "ru",
+      "zh",
+      "ar",
+      "fa",
+      "id",
+      "ms",
+      "ne",
+      "pl",
+      "ro",
+      "sr",
+      "sv",
+      "tr",
+      "uk",
+      "vi",
+      "hi",
+      "bn",
+      "bg",
+      "hr",
+      "cs",
+      "da",
+      "nl",
+      "et",
+      "fi",
+      "el",
+      "hu",
+      "ga",
+      "lv",
+      "lt",
+      "mt",
+      "sk",
+      "sl",
+      "th",
+      "he",
+      "ta",
+      "te",
+      "kn",
+      "ml",
+      "mr",
+      "gu",
+      "ur",
+      "or"
+    ],
+    "tags": [
+      "unsloth",
+      "mistral"
+    ],
+    "base_model": [
+      "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+    ]
+  },
+  "gguf": {
+    "total": 95192439439,
+    "architecture": "nemochonk",
+    "context_length": 1048576,
+    "quantize_imatrix_file": "imatrix_final.gguf",
+    "chat_template": "{#- Mirrors mistral_common (tokenizer v15) InstructTokenizerV15 + InstructRequestNormalizerV15 -#}\n{%- macro content(message, state, strip=false) -%}\n    {%- set state.sep = '\\n\\n' if state.text else '' -%}\n    {%- if message.content is string and message.content -%}\n        {%- set c = message.content -%}\n        {%- if message.role in ['user', 'tool'] and '<__media_' in c -%}\n            {#- upstream llama.cpp server: media markers inside a string, no separator before an image -#}\n            {%- if state.img_first and c.endswith('__>') -%}\n                {#- the moved image was emitted after [INST]; slicing keeps llama.cpp's media mark on the marker -#}\n                {%- set c = c[:(c.split('<__media_')[0] | length)] -%}\n            {%- endif -%}\n            {%- if c.startswith('<__media_') -%}\n                {%- set state.sep = '' -%}\n            {%- endif -%}\n            {%- if c -%}\n                {{- state.sep + c -}}\n                {%- set state.text = not c.endswith('__>') -%}\n            {%- endif -%}\n        {%- else -%}\n            {{- state.sep + (c.rstrip(' ') if strip else c) -}}\n            {%- set state.text = true -%}\n        {%- endif -%}\n    {%- elif message.content -%}\n        {%- set last = namespace(idx=-1) -%}\n        {%- if strip -%}\n            {%- for part in message.content if part.type == 'text' and part.text -%}\n                {%- set last.idx = loop.index0 -%}\n            {%- endfor -%}\n        {%- endif -%}\n        {%- set texts = namespace(idx=0) -%}\n        {%- for part in message.content -%}\n            {%- if part.type == 'text' -%}\n                {%- if part.text -%}\n                    {{- state.sep + (part.text.rstrip(' ') if texts.idx == last.idx else part.text) -}}\n                    {%- set texts.idx = texts.idx + 1 -%}\n                    {%- set state.sep = '' -%}\n                    {%- set state.text = true -%}\n                {%- endif -%}\n            {%- elif part.type in ['image', 'image_url', 'media_marker'] and message.role in ['user', 'tool'] -%}\n                {#- the user turn's single trailing image is moved to the front of the turn, like mistral_common -#}\n                {%- if not state.img_first -%}\n                    {{- part.text if part.type == 'media_marker' else '[IMG]' -}}\n                    {%- set state.sep = '' -%}\n                    {%- set state.text = false -%}\n                {%- endif -%}\n            {%- elif part.type == 'thinking' and message.role == 'assistant' -%}\n                {{- '[THINK]' + part.thinking -}}\n                {%- set state.sep = '' -%}\n                {%- set state.text = false -%}\n                {%- if part.closed is not defined or part.closed -%}\n                    {{- '[/THINK]' -}}\n                {%- endif -%}\n            {%- else -%}\n                {{- raise_exception('Unsupported content for ' + message.role) -}}\n            {%- endif -%}\n        {%- endfor -%}\n    {%- endif -%}\n{%- endmacro -%}\n\n{{- bos_token -}}\n{%- set ns = namespace(first_user=true, calls=[], results=[], text=false, img_first=false, strip_idx=-1) -%}\n{%- for message in messages -%}\n    {%- set idx = loop.index0 -%}\n    {%- set first = loop.first or messages[loop.index0 - 1].role != message.role -%}\n    {%- set last = loop.last or messages[loop.index].role != message.role -%}\n    {%- if first or message.role == 'system' -%}\n        {%- set ns.text = false -%}\n    {%- endif -%}\n    {%- if first and message.role in ['user', 'assistant'] -%}\n        {#- scan the run of consecutive messages with this role -#}\n        {%- set run = namespace(open=true, n_img=0, n_text=0, last_img=false, img='', think=false, strip_idx=-1) -%}\n        {%- for m in messages[idx:] -%}\n            {%- set mi = idx + loop.index0 -%}\n            {%- if m.role != message.role -%}\n                {%- set run.open = false -%}\n            {%- endif -%}\n            {%- if run.open -%}\n                {%- if m.reasoning_content or m.reasoning -%}\n                    {%- set run.think = true -%}\n                {%- endif -%}\n                {%- if m.content is string -%}\n                    {%- set pieces = m.content.split('<__media_') if m.role == 'user' else [m.content] -%}\n                    {%- if pieces[0] or (pieces | length > 1 and not m.content.endswith('__>')) -%}\n                        {%- set run.n_text = run.n_text + 1 -%}\n                        {%- set run.strip_idx = mi -%}\n                    {%- endif -%}\n                    {%- if pieces | length > 1 -%}\n                        {%- set run.n_img = run.n_img + pieces | length - 1 -%}\n                        {%- set run.img = m.content[(m.content | length) - (pieces[-1] | length) - 9:] -%}\n                        {%- set run.last_img = m.content.endswith('__>') -%}\n                    {%- elif m.content -%}\n                        {%- set run.last_img = false -%}\n                    {%- endif -%}\n                {%- elif m.content -%}\n                    {%- for part in m.content -%}\n                        {%- if part.type == 'text' and part.text -%}\n                            {%- set run.n_text = run.n_text + 1 -%}\n                            {%- set run.last_img = false -%}\n                            {%- set run.strip_idx = mi -%}\n                        {%- elif part.type in ['image', 'image_url', 'media_marker'] -%}\n                            {%- set run.n_img = run.n_img + 1 -%}\n                            {%- set run.last_img = true -%}\n                            {%- set run.img = part.text if part.type == 'media_marker' else '[IMG]' -%}\n                        {%- elif part.type == 'thinking' -%}\n                            {%- set run.think = true -%}\n                        {%- endif -%}\n                    {%- endfor -%}\n                {%- endif -%}\n            {%- endif -%}\n        {%- endfor -%}\n        {%- set ns.img_first = message.role == 'user' and run.n_img == 1 and run.last_img and run.n_text > 0 -%}\n        {%- set ns.img = run.img -%}\n        {#- a pure-text assistant turn has its trailing spaces stripped -#}\n        {%- set ns.strip_idx = run.strip_idx if message.role == 'assistant' and not run.think else -1 -%}\n    {%- endif -%}\n    {%- if message.role == 'system' -%}\n        {{- '[SYSTEM_PROMPT]' + content(message, ns) + '[/SYSTEM_PROMPT]' -}}\n    {%- elif message.role == 'user' -%}\n        {%- if ns.first_user -%}\n            {%- set ns.first_user = false -%}\n            {%- if tools -%}\n                {{- '[AVAILABLE_TOOLS][' -}}\n                {%- for tool in tools -%}\n                    {%- set fn = tool.function -%}\n                    {%- set spec = {'name': fn.name, 'description': fn.description or '', 'parameters': fn.parameters or {}} -%}\n                    {{- {'type': 'function', 'function': spec} | tojson -}}\n                    {%- if not loop.last %}{{ ', ' }}{% endif -%}\n                {%- endfor -%}\n                {{- '][/AVAILABLE_TOOLS]' -}}\n            {%- endif -%}\n            {%- set effort = reasoning_effort | default('high', true) -%}\n            {%- if effort not in ['low', 'high', 'max'] -%}\n                {{- raise_exception('reasoning_effort must be low, high or max') -}}\n            {%- endif -%}\n            {%- set settings = {'reasoning_effort': effort} -%}\n            {%- set schema = json_schema if json_schema is defined else none -%}\n            {%- if schema is none and response_format is defined and response_format is not none -%}\n                {%- if response_format.type == 'json_schema' -%}\n                    {%- set schema = (response_format.json_schema or {}).schema -%}\n                {%- elif response_format.type == 'json_object' -%}\n                    {%- set schema = {'anyOf': [{'type': 'object'}, {'type': 'array'}]} -%}\n                {%- endif -%}\n            {%- endif -%}\n            {%- if schema is not none -%}\n                {%- set settings = {'json_schema': schema, 'reasoning_effort': effort} -%}\n            {%- endif -%}\n            {{- '[MODEL_SETTINGS]' + (settings | tojson) + '[/MODEL_SETTINGS]' -}}\n        {%- endif -%}\n        {%- if first %}{{ '[INST]' + (ns.img if ns.img_first else '') }}{% endif -%}\n        {{- content(message, ns) -}}\n        {%- if last %}{{ '[/INST]' }}{% endif -%}\n    {%- elif message.role == 'assistant' -%}\n        {%- set reasoning = message.reasoning_content or message.reasoning -%}\n        {%- if reasoning -%}\n            {{- '[THINK]' + reasoning + '[/THINK]' -}}\n            {%- set ns.text = false -%}\n        {%- endif -%}\n        {{- content(message, ns, idx == ns.strip_idx) -}}\n        {%- if first %}{% set ns.calls = [] %}{% endif -%}\n        {%- set ns.calls = ns.calls + (message.tool_calls or []) -%}\n        {%- if last -%}\n            {%- for call in ns.calls -%}\n                {%- set args = call.function.arguments or {} -%}\n                {{- '[TOOL_CALLS]' + call.function.name + '[ARGS]' -}}\n                {{- args if args is string else args | tojson -}}\n            {%- endfor -%}\n            {%- if not message.prefix %}{{ eos_token }}{% endif -%}\n        {%- endif -%}\n    {%- elif message.role == 'tool' -%}\n        {%- set ns.results = ns.results + [message] -%}\n        {%- if last -%}\n            {%- set ids = ns.calls | map(attribute='id') | list -%}\n            {%- for id in ids if id -%}\n                {%- for result in ns.results if result.tool_call_id == id -%}\n                    {{- '[TOOL_RESULTS]' + content(result, namespace(text=false, img_first=false)) + '[/TOOL_RESULTS]' -}}\n                {%- endfor -%}\n            {%- endfor -%}\n            {%- for result in ns.results if not result.tool_call_id or result.tool_call_id not in ids -%}\n                {{- '[TOOL_RESULTS]' + content(result, namespace(text=false, img_first=false)) + '[/TOOL_RESULTS]' -}}\n            {%- endfor -%}\n            {%- set ns.results = [] -%}\n            {%- set ns.calls = [] -%}\n        {%- endif -%}\n    {%- else -%}\n        {{- raise_exception('Unsupported role: ' + message.role) -}}\n    {%- endif -%}\n{%- endfor -%}\n",
+    "bos_token": "<s>",
+    "eos_token": "</s>",
+    "totalFileSize": 26760020512
+  },
+  "siblings": [
+    {
+      "rfilename": ".gitattributes"
+    },
+    {
+      "rfilename": "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf"
+    },
+    {
+      "rfilename": "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf"
+    },
+    {
+      "rfilename": "NemoChonk-Nano-95B-A7B-Preview-UD-Q2_K_XL.gguf"
+    },
+    {
+      "rfilename": "NemoChonk-Nano-95B-A7B-Preview-UD-Q3_K_XL.gguf"
+    },
+    {
+      "rfilename": "README.md"
+    },
+    {
+      "rfilename": "UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf"
+    },
+    {
+      "rfilename": "UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf"
+    },
+    {
+      "rfilename": "UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00001-of-00002.gguf"
+    },
+    {
+      "rfilename": "UD-Q8_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q8_K_XL-00002-of-00002.gguf"
+    },
+    {
+      "rfilename": "imatrix_unsloth.gguf_file"
+    },
+    {
+      "rfilename": "mmproj-BF16.gguf"
+    },
+    {
+      "rfilename": "mmproj-F16.gguf"
+    },
+    {
+      "rfilename": "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+    },
+    {
+      "rfilename": "mtp/mtp-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf"
+    }
+  ],
+  "spaces": [
+    "VIDraft/AI-Model-Market"
+  ],
+  "createdAt": "2026-12-18T11:27:26.000Z",
+  "usedStorage": 283442597408,
+  "hashAlgorithm": "sha1",
+  "storageVersion": 1
+}

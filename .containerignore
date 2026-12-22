@@ -1,0 +1,5 @@
+.git
+.build
+engine/target
+**/__pycache__
+*.pyc

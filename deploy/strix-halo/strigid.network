@@ -1,0 +1,12 @@
+# Example isolated internal Podman Quadlet network (`/etc/containers/systemd/strigid.network`).
+# `Internal=true` blocks all outbound internet/LAN egress from the inference container while
+# allowing `strigid-proxy.socket` / `strigid-proxy.service` on the host to forward port 8080
+# to `10.89.54.10:8735`.
+[Unit]
+Description=Isolated internal Podman network for Strigid
+
+[Network]
+NetworkName=strigid
+Internal=true
+Subnet=10.89.54.0/24
+Gateway=10.89.54.1

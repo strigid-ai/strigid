@@ -1,0 +1,77 @@
+# Build Strigid (clean-room Gufo v0.44.0 fork for Mistral 5 Nano / NemoChonk-95B-A7B)
+# targeting AMD Strix Halo (gfx1151, Radeon 8060S) on Linux x86_64 using Gufo's
+# pinned Nix + Cachix ROCm 10.1.0 toolchain (with rocr-fixed-cwsr-rocm10.patch).
+#
+# Build on a Strix Halo host (--network=host uses host egress; --memory=32g protects live workloads):
+#   sudo podman build --network=host --memory=32g -t localhost/strigid:dev -f deploy/strix-halo/Containerfile .
+
+FROM docker.io/nixos/nix:latest AS builder
+RUN printf '%s\n' \
+      'experimental-features = nix-command flakes' \
+      'sandbox = false' \
+      'filter-syscalls = false' \
+      'trusted-users = root' \
+      'substituters = https://cache.nixos.org https://gufo.cachix.org' \
+      'trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= gufo.cachix.org-1:rfZe3n4lHINgyoACKzs5EthIZmBNvEyCCtufUpth0PE=' \
+      > /etc/nix/nix.conf
+
+WORKDIR /src
+# Cache the 360 ROCm 10.1 + GCC 16.2 + Rust 1.100.1 build dependencies before
+# copying C++/HIP/Rust source files so incremental edits skip the 837 MiB fetch.
+COPY engine/flake.nix engine/flake.lock engine/rust-toolchain.toml engine/Cargo.toml engine/Cargo.lock engine/version.txt /src/engine/
+COPY engine/.devops/ /src/engine/.devops/
+RUN nix develop --accept-flake-config --no-write-lock-file 'path:/src/engine#strigid' -c true
+
+COPY engine/ /src/engine/
+COPY tools/ /src/tools/
+
+RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
+      'path:/src/engine#strigid' -o /tmp/strigid-out && \
+    nix develop --accept-flake-config --no-write-lock-file 'path:/src/engine#strigid' -c \
+      bash -euo pipefail -c ' \
+        g++ -std=c++20 -O3 -I/src/engine \
+          /src/tools/strigid-ngram-build.cpp \
+          /src/engine/src/models/nemochonk_nano/strigid_speculative_lookup.cpp \
+          -o /tmp/strigid-ngram-build && \
+        rustc --edition 2024 -O --crate-type rlib --crate-name gufo_ffi \
+          /src/engine/src/platform/ffi/src/lib.rs -o /tmp/libgufo_ffi.rlib && \
+        rustc --edition 2024 -O --crate-type staticlib --crate-name gufo_gguf \
+          /src/engine/src/formats/gguf/src/lib.rs \
+          --extern gufo_ffi=/tmp/libgufo_ffi.rlib -o /tmp/libgufo_gguf.a && \
+        g++ -std=c++20 -O3 -I/src/engine -I/src/engine/include \
+          -I/src/engine/src/formats/gguf/include \
+          /src/tools/strigid-tokenize.cpp \
+          /src/engine/src/models/nemochonk_nano/text/nemochonk_tokenizer.cpp \
+          /src/engine/src/models/nemochonk_nano/text/nemochonk_pretokenizer.cpp \
+          /src/engine/src/models/nemochonk_nano/text/nemochonk_unicode.cpp \
+          /src/engine/src/models/nemochonk_nano/text/nemochonk_unicode_tables.cpp \
+          /src/engine/src/models/nemochonk_nano/text/nemochonk_gguf_meta.cpp \
+          /src/engine/src/formats/gguf/cpp/gguf_reader.cpp \
+          /src/engine/src/platform/os/mapped_file.cpp \
+          /tmp/libgufo_gguf.a -ldl -lpthread \
+          -o /tmp/strigid-tokenize && \
+        hipcc -std=c++20 -O3 --offload-arch=gfx1151 -I/src/engine \
+          /src/engine/src/models/nemochonk_nano/tests/bench/nemochonk_gemv_bench.cpp \
+          /src/engine/src/models/nemochonk_nano/hip/nemochonk_kernels.hip \
+          -o /tmp/strigid-gemv-bench \
+      ' && \
+    mkdir -p /stage/nix/store /stage/usr/local/bin && \
+    cp -a $(nix-store -qR /tmp/strigid-out) /stage/nix/store/ && \
+    for p in $(ldd /tmp/strigid-gemv-bench /tmp/strigid-ngram-build /tmp/strigid-tokenize | awk '/\/nix\/store\//{print $3}' | sort -u); do \
+      cp -a $(nix-store -qR "$p") /stage/nix/store/; \
+    done && \
+    cp -a /tmp/strigid-ngram-build /stage/usr/local/bin/strigid-ngram-build && \
+    cp -a /tmp/strigid-tokenize /stage/usr/local/bin/strigid-tokenize && \
+    cp -a /tmp/strigid-gemv-bench /stage/usr/local/bin/strigid-gemv-bench && \
+    STRIGID_STORE="$(readlink -f /tmp/strigid-out)" && \
+    ln -sf "${STRIGID_STORE}/bin/gufo" /stage/usr/local/bin/gufo && \
+    ln -sf "${STRIGID_STORE}/bin/gufo" /stage/usr/local/bin/strigid
+
+FROM ghcr.io/gufo-org/toolboxes/gufo-runtime:0.43.0
+USER root
+COPY --from=builder /stage/nix/store/ /nix/store/
+COPY --from=builder /stage/usr/local/bin/ /usr/local/bin/
+RUN ln -sf /usr/local/bin/gufo /bin/gufo && \
+    ln -sf /usr/local/bin/gufo /bin/strigid
+USER gufo
+ENTRYPOINT ["/usr/local/bin/strigid"]

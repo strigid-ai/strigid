@@ -1,0 +1,13 @@
+# Optional host port 8080 systemd socket proxy for `strigid.container` when
+# running inside an `Internal=true` Podman network (`10.89.54.10:8735`).
+# Bearer / x-api-key authentication is enforced natively inside Strigid.
+[Unit]
+Description=Strigid port 8080 socket proxy
+
+[Socket]
+ListenStream=0.0.0.0:8080
+NoDelay=true
+ReusePort=false
+
+[Install]
+WantedBy=sockets.target

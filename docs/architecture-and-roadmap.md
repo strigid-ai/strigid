@@ -1,0 +1,89 @@
+# Strigid: Architecture, Clean-Room Provenance, Multimodal Stack & Roadmap
+
+Date: 2026-12-22  
+Target hardware: AMD Strix Halo (Ryzen AI Max+ 395 / Radeon 8060S `gfx1151`, 40 CUs, 128 GB LPDDR5X / 120 GiB GPU-addressable GTT, Linux 7.0, `amd_iommu=off`)  
+License & base: MIT clean-room fork of [`gufo-org/gufo`](https://github.com/gufo-org/gufo) `v0.44.0` (`6162ae2`, `C++20/HIP` + `Rust`) under [`engine/`](../engine/)
+
+---
+
+## 1. Goal, Clean-Room Provenance & AI-Led Attribution
+
+**Strigid** (named after *Strigidae*, the true-owl family uniting *Strix* and *Gufo*) is an open-source (MIT), clean-room inference engine purpose-built for running **Mistral 5 Nano** (`mistralai/NemoChonk-Nano-95B-A7B-Preview` and its non-preview successors) at roofline throughput on 128 GB AMD Strix Halo (`gfx1151`), while integrating **native 30-layer ViT vision** and **memory-arbitrated `MiniMax-H3-Image` generation/editing hand-off** behind a single authenticated OpenAI-compatible HTTP endpoint.
+
+### Clean-Room Boundary
+No proprietary or closed-source inference binary, container image, or model archive (such as Peonist `halogen-flash-server` or `.hgn` files) was ever inspected, disassembled, decompiled, string-dumped, or referenced at any point in Strigid's development. Every architectural and kernel decision derives exclusively from:
+1. Public model specifications (`params.json`, GGUF headers, Hugging Face manifests),
+2. MIT-licensed open-source software (`gufo-org/gufo` `v0.44.0`, `stable-diffusion.cpp`, ROCm 10.1 / `rocWMMA` headers),
+3. Public AMD RDNA 3.5 (`gfx1151`) architecture documentation and black-box client-clock HTTP benchmarks.
+
+### AI-Led Engineering Attribution
+Strigid's development was **led by Google Gemini** (via Antigravity — primary design, C++20/HIP/Rust implementation, live hardware bring-up, plus an independent `Gemini Neon (XHigh)` kernel & roofline audit) and **assisted by xAI Grok** (`v0.3.1` codebase safety, exception-handling, and VGPR register-pressure review) under human direction.
+
+---
+
+## 2. Target Model Profile & `gufo v0.44.0` Baseline (`NemoChonk-Nano-95B-A7B`)
+
+Inspection of [`mistralai__NemoChonk-Nano-95B-A7B-Preview__params.json`](assets/reference/mistralai__NemoChonk-Nano-95B-A7B-Preview__params.json) and upstream `gufo v0.44.0` (`engine/src/models/nemochonk_nano/`) establishes the hardware profile on `gfx1151`:
+
+| Property | Upstream Specification (`params.json`) | `Strigid v0.3.1` Path on `gfx1151` |
+|---|---|---|
+| Total / active parameters | **95.2B total / ~6.7B active (`A7B`)** across **40 hybrid blocks (72 sublayers)** (`dim = 3072`, `vocab = 262144`) | Combined `MXFP4-Q8_0-MTP.gguf` (`52 GB`, full 8-bit `Q8_0` dense + native `MXFP4` experts + `Q8_0` MTP) + `BF16` ViT (`3.2 GB`) boots in **`~24–27 s`**. |
+| MoE & residual topology | **512 routed experts (top-10, `mxfp4`, `expert_latent_dim = 768`, `squared_relu`) + 1 shared expert**, **3-stream wide residual** (`hyper_connection.count = 3`) | Register `v_perm_b32` MXFP4 unpack + zero-array `pm_lo`/`pm_hi` ReLU² ballot MoE down-projection + 40-CU narrow-row Wave32 `GemvQ8` (`224–237 GB/s` sustained). |
+| Hybrid sequence mixer | **Gated DeltaProduct** (24 heads, `head_dim = 128`, `num_householder = 3`, `conv_kernel = 4`) interleaved with **FP8 DSA sparse MQA** (`n_heads = 16`, `n_kv_heads = 1`, `dsa.topk = 2048`, up to 1M context) | Fused zero-LDS `__shfl_xor` `GdpRecurFused` + **OCP FP8 E4M3FN (`1 B`)** DSA indexer cache (`1,998–2,134 tok/s` prefill out to `100k+`, saving `~2.1 GiB` RAM). |
+| Speculative pipeline | Built-in **MTP head** (`nextn_predict_layers = 1`) | Stacked drafter: 2-step device-chained tree MTP + zero-copy `131k+` 3-gram hash lookup + 4-token code-edit resume + grammar drafting + `128 MiB` `.sngram` `mmap` table (**`83.0–89.8 tok/s`** non-thinking greedy, **`90.1 tok/s`** code-edit, **`98.8 / 106.6 tok/s`** at `conc=2 / 4`). |
+| Multimodal stack | Native **30-layer, 14px-patch ViT** (`dim = 1152`, `mmproj-BF16.gguf`) | Tier-1 native HIP ViT (`0.39 s`) + Tier-2 prompt-keyed SHA-256 cached VLM relay + unified-memory-arbitrated `/v1/images/{generations,edits}` `MiniMax-H3-Image` hand-off. |
+
+### Steady-State Unified-Memory Budget (128 GB LPDDR5X / 120 GiB GTT)
+
+- `NemoChonk-Nano-95B-A7B` (`MXFP4` experts + `Q8_0` dense + `Q8_0` MTP) + `BF16` ViT + `4 x 262,144` demand-mapped session slots: **`~62–66 GiB`**
+- Elastic host-RAM component prompt cache (`--cache-ram-bytes 17179869184`): **`0–16 GiB`** (proactively trimmed on demand before co-resident diffusion jobs)
+- **Steady-state `MemAvailable`:** **`~54–58 GiB`** free (`>= 17.1–21.9 GiB` free even at peak concurrent `1024x1024` `MiniMax-H3-Image` generation).
+
+---
+
+## 3. Enhancements Over Stock `gufo v0.44.0`
+
+### 3.1 Constant-Time Bearer & `x-api-key` Authentication
+- **Files:** [`api_auth.hpp`](../engine/src/serving/api/api_auth.hpp), [`api_auth.cpp`](../engine/src/serving/api/api_auth.cpp), [`api_routes.cpp`](../engine/src/serving/api/api_routes.cpp), [`mod.rs`](../engine/src/cli/dispatch/src/serve/mod.rs), [`serve_launch.cpp`](../engine/src/serving/launch/serve_launch.cpp).
+- **Behaviour:** Loads keys via `--api-key-file` (or `STRIGID_API_KEY_FILE` / `HALOGEN_API_KEY_FILE` / `GUFO_API_KEY_FILE`), parsing both `KEY_*=secret` env files and line-delimited key lists. Fails closed on missing/empty files, leaves `OPTIONS` and `GET/HEAD` on `/`, `/health`, `/v1/health`, `/healthz`, `/ready`, `/v1/ready`, `/readyz`, `/metrics`, `/v1/metrics` (with or without `?query` parameters) probe-open, and enforces constant-time token comparison (`401 Unauthorized`) on all `/v1/*` and management routes.
+
+### 3.2 Model-Name Wildcard Routing (`--accept-any-model`)
+- **Files:** [`text.rs`](../engine/src/cli/dispatch/src/serve/text.rs), [`text_serve_launch.cpp`](../engine/src/serving/text/text_serve_launch.cpp), [`text_generation_backend.hpp`](../engine/src/serving/text/text_generation_backend.hpp).
+- **Behaviour:** `--accept-any-model` (or `STRIGID_ACCEPT_ANY_MODEL=1`) lets a single resident `NemoChonk-Nano-95B-A7B` instance serve auxiliary agent/client model aliases without `404 model_not_found` errors.
+
+### 3.3 Monotonic Answer-Room Thinking Guard & Effort Tuning
+- **Files:** [`thinking_answer_room.hpp`](../engine/src/serving/text/thinking_answer_room.hpp), [`inference_backend.cpp`](../engine/src/serving/text/inference_backend.cpp), [`nemochonk_gufo_adapter.cpp`](../engine/src/models/nemochonk_nano/text/nemochonk_gufo_adapter.cpp).
+- **Behaviour:** `--thinking-answer-room 1024` (or `STRIGID_THINKING_ANSWER_ROOM=1024`) smoothly and monotonically caps per-request reasoning tokens across `max_tokens in [1..32768]` so final answers and JSON tool-call payloads never truncate mid-thought (`6/6` `think` and `16/16` `200`-token coding-agent turns finish cleanly). `STRIGID_NEMOCHONK_MEDIUM_EFFORT=low` and `STRIGID_NEMOCHONK_DEFAULT_EFFORT=low` select NemoChonk's concise thinking tier unless `"high"` or `"xhigh"` is explicitly requested.
+
+### 3.4 Stacked Full-Context Speculative Decoding (`StrigidSessionLookup` + `.sngram` + Grammar + Tree MTP)
+- **Files:** [`strigid_speculative_lookup.hpp`](../engine/src/models/nemochonk_nano/strigid_speculative_lookup.hpp), [`strigid_speculative_lookup.cpp`](../engine/src/models/nemochonk_nano/strigid_speculative_lookup.cpp), [`nemochonk_speculative.hpp`](../engine/src/models/nemochonk_nano/nemochonk_speculative.hpp), [`nemochonk_speculative.cpp`](../engine/src/models/nemochonk_nano/nemochonk_speculative.cpp), [`nemochonk_runner.cpp`](../engine/src/models/nemochonk_nano/nemochonk_runner.cpp), [`strigid-ngram-build.cpp`](../tools/strigid-ngram-build.cpp), [`strigid-tokenize.cpp`](../tools/strigid-tokenize.cpp).
+- **Behaviour:**
+  - **Greedy `ScreenHead` & 2-step device-chained tree verification (`TryVerifyGreedyTree` + `MtpDraftTree2`):** Decouples `capture_logits` from `reasoning_budget` on greedy steps, chains MTP steps 0 and 1 on device without intermediate host sync, and dynamically picks between a 3-draft chain (`[a, d0, d1, d2]`) and 2-branch trees (`[a, d0, d1, d0_alt]` / `[a, d0, d1, d1_alt]`).
+  - **Zero-GPU-cost grammar drafting (`DraftGrammarTokens`):** Deterministically drafts forced JSON-schema and tool-call framing tokens at 100% acceptance without running the GPU MTP block.
+  - **Zero-copy `131k+` 3-gram hash lookup & 4-token code-edit resume (`StrigidSessionLookup`):** `65,536`-bucket x 4-way ring (`1 MiB/slot`) indexing the full prompt/output history in `O(1)` time with 4-token re-lock after localized code edits (`90.1 tok/s` median, `99.5–104.1 tok/s` peak).
+  - **Per-length `[1..5]` Misra-Gries `.sngram` (`STRIGID_NGRAM_PATH`):** `128 MiB` (`4,194,304` buckets) read-only `mmap` table in unpinned OS page cache (`0` bytes pinned VRAM), also backwards-compatible with `.xngram` (`XNGM`) headers.
+
+### 3.5 `gfx1151` HIP Kernel, Batching & FP8 DSA Optimisations (`v0.2` – `v0.3.1`)
+- **Files:** [`nemochonk_kernels.hip`](../engine/src/models/nemochonk_nano/hip/nemochonk_kernels.hip), [`nemochonk_draft_head.hip`](../engine/src/models/nemochonk_nano/hip/nemochonk_draft_head.hip), [`nemochonk_head_screen.hip`](../engine/src/models/nemochonk_nano/hip/nemochonk_head_screen.hip), [`nemochonk_engine.cpp`](../engine/src/models/nemochonk_nano/nemochonk_engine.cpp).
+- **Highlights:**
+  - **40-CU narrow-row Wave32 `GemvQ8`:** Lifts `w.n <= 1536` (`latent_down` `n=768`, `idx_q_b` `n=512`) bandwidth from `124–166 GB/s` to **`174.2–185.4 GB/s`**, while large projections (`gdp_proj`, `head`) sustain **`224.1–237.2 GB/s`** (`0` ULP change).
+  - **Register `v_perm_b32` MXFP4 unpack & zero-array `pm_lo`/`pm_hi` ReLU² ballot `MoeDownPairsDot`:** Eliminates constant-memory table loads, skips zero ReLU² halves independently (~44% fewer FMAs), and eliminates the 16-VGPR dynamically indexed `w[16]` array (`0` ULP change).
+  - **Fused zero-LDS `__shfl_xor` `GdpRecurFused`:** Fuses `GdpPrep` (`beta`, `g`) into `GdpRecurKernel` (saving 24 kernel launches/pass) and replaces LDS reduction with a 3-step `__shfl_xor` (`4, 2, 1`) butterfly (`0` bytes LDS, `0` ULP across all 8 subgroup lanes).
+  - **Antisymmetric two-row `SignScoresChunkTopPair`, pinned `MtpDraftStepBatch`, & `<= 8`-row `GemvQ8<8>` batch ceiling:** Scores 2 concurrent sessions against the `101 MB` 1-bit sign head in one DRAM read and caps `VerifyBatch` at `kSinglePassBatchRows = 8` (`98.75 tok/s` at `conc=2`, `106.56 tok/s` at `conc=4`).
+  - **OCP FP8 E4M3FN (`1 B`) DSA Indexer Cache & Zero-Sync `IndexerTopKFiltered`:** Halves `100k` sparse-attention indexer bandwidth, saves `~2.1 GiB` unified RAM, and eliminates per-MQA-block host stream syncs (`1,998.4 tok/s` at `100k` prefill).
+  - **Single-sync compact `ScreenHead` survivor sampling:** Copies only surviving `min_p` `(row, token_id, exact_logit)` triples (`~1–4 KiB` vs `4–16 MiB`) in one stream sync.
+
+### 3.6 Two-Stage Memory-Arbitrated `MiniMax-H3-Image` Hand-Off & Vision Relay
+- **Files:** [`strigid_multimodal_handoff.hpp`](../engine/src/serving/api/strigid_multimodal_handoff.hpp), [`strigid_multimodal_handoff.cpp`](../engine/src/serving/api/strigid_multimodal_handoff.cpp), [`api_routes.cpp`](../engine/src/serving/api/api_routes.cpp), [`component_text_cache.cpp`](../engine/src/serving/text/component_text_cache.cpp).
+- **Behaviour:** Exposes authenticated `/v1/images/generations` and `/v1/images/edits` on the same port, proactively trims up to `16 GiB` of host-RAM prompt checkpoints (`RelieveHostPressure` -> `ReclaimState`) in `< 0.8 s` so cold `MiniMax-H3-Image` (`34 GiB` cold job + `16 GiB` cushion = `56 GiB` target, `40 GiB` hard floor) runs co-resident without unloading the 95B LLM, and arms warm residency state only after HTTP `200..299` completion. Includes a prompt-keyed, UTF-8 codepoint-safe SHA-256 LRU `StrigidVisionRelay` (`STRIGID_VISION_RELAY_URL`) for text-only GGUFs without `--mmproj`.
+
+---
+
+## 4. Development Milestones
+
+| Milestone | Scope | Result (`gfx1151`, 128 GB LPDDR5X) |
+|---|---|---|
+| **M1–M2 (`v0.1.0`)** | Clean-room `gufo v0.44.0` fork, single-file Trunk+MTP loader, constant-time auth, wildcard routing, answer-room cap, native 30-layer ViT, and `MiniMax-H3-Image` arbiter. | `26 s` boot, `30/30` JSON, `80/80` tool calls (`0.71 s` median), `0.47 s` ViT vision, `26.1 GiB` free during cold `1024x1024` `MiniMax-H3-Image` gen. |
+| **M3–M4 (`v0.2.0`)** | 40-CU narrow-row Wave32 `GemvQ8`, zero-copy `131k+` `StrigidSessionLookup`, 4-token code-edit resume, `.sngram` `mmap` drafter, and 4-stream CPU drafting. | `4/4` byte-identical greedy parity (`83.3–85.9 tok/s`), `104.1 tok/s` peak `edit`, `105.2 tok/s` at `conc=4`, `2,093–2,228 tok/s` prefill. |
+| **M5 (`v0.3.0`)** | `Gemini Neon (XHigh)` Ranks 1–9 audit suite (tree MTP under `reasoning_budget`, per-length Misra-Gries `.sngram`, grammar drafting, pinned ring, `v_perm_b32` MXFP4 + sparse ReLU² MoE, `SignScoresChunkTopPair`, `GdpRecurFused`, OCP FP8 E4M3 indexer, post-118k cache relief). | `85.3–88.4 tok/s` greedy parity (`2.23x`), `93.9–96.1 tok/s` `conc=2`, `105.1–108.0 tok/s` `conc=4`, `791 ms` cache trim + `21.7 GiB` free post-118k stress. |
+| **M6 (`v0.3.1`)** | Grok 13-item review hardening + `gfx1151` register/batch polish (`pm_lo`/`pm_hi` zero-array `MoeDownPairsDot`, zero-LDS `__shfl_xor` `GdpRecur`, pinned `MtpDraftStepBatch`, strict `<= 8`-row batch ceiling, zero-sync `IndexerTopKFiltered`, multimodal/auth hardening). | **`83.0–89.8 tok/s` (`2.26x`)** byte-identical greedy parity, **`62.7` (`69.6` pk) `code`**, **`90.1` `edit`**, **`98.8 tok/s` `conc=2` (`+5.2%`)**, **`106.6 tok/s` `conc=4`**, **`1,998–2,134 tok/s` prefill**, **`0.39 s` ViT vision**. |

@@ -1,0 +1,191 @@
+{
+  "_id": "6b22922f801802b2a3b60d20",
+  "id": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+  "private": false,
+  "pipeline_tag": "image-text-to-text",
+  "tags": [
+    "vLLM",
+    "conversational",
+    "image-text-to-text",
+    "en",
+    "fr",
+    "de",
+    "es",
+    "pt",
+    "it",
+    "ja",
+    "ko",
+    "ru",
+    "zh",
+    "ar",
+    "fa",
+    "id",
+    "ms",
+    "ne",
+    "pl",
+    "ro",
+    "sr",
+    "sv",
+    "tr",
+    "uk",
+    "vi",
+    "hi",
+    "bn",
+    "bg",
+    "hr",
+    "cs",
+    "da",
+    "nl",
+    "et",
+    "fi",
+    "el",
+    "hu",
+    "ga",
+    "lv",
+    "lt",
+    "mt",
+    "sk",
+    "sl",
+    "th",
+    "he",
+    "ta",
+    "te",
+    "kn",
+    "ml",
+    "mr",
+    "gu",
+    "ur",
+    "or",
+    "license:other",
+    "eval-results",
+    "region:us"
+  ],
+  "downloads": 20465,
+  "likes": 1928,
+  "modelId": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+  "author": "mistralai",
+  "sha": "8b1fcd46eae2d962c3ccdab0d1dc929990ac2a07",
+  "lastModified": "2026-12-18T17:04:27.000Z",
+  "gated": false,
+  "disabled": false,
+  "widgetData": [
+    {
+      "text": "Hi, what can you help me with?"
+    },
+    {
+      "text": "What is 84 * 3 / 2?"
+    },
+    {
+      "text": "Tell me an interesting fact about the universe!"
+    },
+    {
+      "text": "Explain quantum computing in simple terms."
+    }
+  ],
+  "model-index": null,
+  "config": {},
+  "cardData": {
+    "license": "other",
+    "license_name": "mistral-5-ecosystem-open-weight-license",
+    "license_link": "LICENSE.md",
+    "language": [
+      "en",
+      "fr",
+      "de",
+      "es",
+      "pt",
+      "it",
+      "ja",
+      "ko",
+      "ru",
+      "zh",
+      "ar",
+      "fa",
+      "id",
+      "ms",
+      "ne",
+      "pl",
+      "ro",
+      "sr",
+      "sv",
+      "tr",
+      "uk",
+      "vi",
+      "hi",
+      "bn",
+      "bg",
+      "hr",
+      "cs",
+      "da",
+      "nl",
+      "et",
+      "fi",
+      "el",
+      "hu",
+      "ga",
+      "lv",
+      "lt",
+      "mt",
+      "sk",
+      "sl",
+      "th",
+      "he",
+      "ta",
+      "te",
+      "kn",
+      "ml",
+      "mr",
+      "gu",
+      "ur",
+      "or"
+    ],
+    "tags": [
+      "vLLM"
+    ],
+    "pipeline_tag": "image-text-to-text"
+  },
+  "siblings": [
+    {
+      "rfilename": ".gitattributes"
+    },
+    {
+      "rfilename": "LICENSE.md"
+    },
+    {
+      "rfilename": "README.md"
+    },
+    {
+      "rfilename": "consolidated-00001-of-00004.safetensors"
+    },
+    {
+      "rfilename": "consolidated-00002-of-00004.safetensors"
+    },
+    {
+      "rfilename": "consolidated-00003-of-00004.safetensors"
+    },
+    {
+      "rfilename": "consolidated-00004-of-00004.safetensors"
+    },
+    {
+      "rfilename": "consolidated.safetensors.index.json"
+    },
+    {
+      "rfilename": "params.json"
+    },
+    {
+      "rfilename": "tekken.json"
+    }
+  ],
+  "spaces": [
+    "VIDraft/AI-Model-Market",
+    "fastgpu/vram-and-gpu-cost-calculator",
+    "quantid/measurement-lab",
+    "quantid/huggingface-official-benchmark-leaderboards",
+    "mddb-cc/mistral-5-nano-33-pages"
+  ],
+  "createdAt": "2026-12-16T13:29:19.000Z",
+  "inference": "warm",
+  "usedStorage": 63324110958,
+  "hashAlgorithm": "sha1",
+  "storageVersion": 1
+}

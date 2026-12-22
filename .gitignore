@@ -1,0 +1,32 @@
+# Build artefacts & tool working directories
+/target/
+/build/
+/.build/
+/work/
+/data/
+/upstream/
+
+# Model weights, caches & sidecars
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.sngram
+*.ngram
+*.ids
+
+# Secrets & local environment
+.env
+*.env
+*api-keys*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Python bytecode
+__pycache__/
+*.py[cod]
