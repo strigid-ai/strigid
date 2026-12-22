@@ -60,13 +60,16 @@ namespace v = ::gufo::models::nemochonk::vision;
 
 constexpr std::string_view kModelId = "nemochonk-nano-95b-a7b-q4";
 constexpr std::string_view kStateAbi = "nemochonk-hip-v1";
-/// Layer groups a pass may be split into (40 trunk blocks).
-constexpr std::size_t kMaxLayerGroups = 8;
-/// Prompt tokens of a pass while another request could join or decodes: an
-/// arrival waits for at most one such pass (about 0.9 s). Prefill runs as fast
-/// in these passes as in Engine::kPassRows ones (2,346 against 2,341 tok/s on
-/// a 30,000-token prompt).
-constexpr std::size_t kSharedPassTokens = 2048;
+/// Layer groups a pass may be split into (40 trunk blocks; 16 groups keeps
+/// inter-group decode yield slices ~230 ms at 4096 tokens/pass).
+constexpr std::size_t kMaxLayerGroups = 16;
+/// Prompt tokens of a pass while another request could join or decodes:
+/// matches `Engine::kNarrowPassRows = 4096` (already resident in scratch, zero
+/// extra RAM/VRAM) so 512-expert routing (`4096 * 10 / 512 = 80 <= 96` tokens
+/// per expert) saturates `MoeRegW`'s 96-token WMMA tiles in a single MXFP4
+/// weight sweep instead of reading all 62 GB of expert weights twice per 4096
+/// tokens.
+constexpr std::size_t kSharedPassTokens = 4096;
 /// Most sessions of one batched decode step that run shared neural GPU MTP
 /// drafts (`ProposeBatch` -> `Engine::MtpDraftStepBatch` + `SignScoresChunkTopPair`,
 /// `2 x 4 = 8` rows fitting in a single `grid.y = 1` `GemvQ8<8>` pass without
@@ -141,11 +144,10 @@ private:
   NemoChonkCacheAdapter* adapter_;
 };
 
-/// The screen margin of a sampled verification under `sampler`: with
-/// penalties, a grammar, a forced token, top-p, min_keep or logprobs every
-/// logit can matter (none); otherwise min-p keeps only tokens within
-/// T ln(min_p) of the maximum (the sampler's threshold, in f64), with slack
-/// for its rounding.
+/// Tight 4-bit Cauchy-Schwarz `ScreenHead` margin for `min_p`-filtered sampled
+/// verification (`top_p == 1` and `T ln(min_p) >= -4.0`, where 4-bit L2 error
+/// bounds keep `< ~1,000` survivors so `ScreenHead` runs in ~1.8 ms vs 3.6 ms
+/// `GemvQ8`). Wider margins (`< -4.0`) use `GemvQ8` + `NemoChonkSampledTopK`.
 std::optional<float> NemoChonkSampledScreen(
     const sampling::SamplerState& sampler) {
   const auto& c = sampler.config();
@@ -154,9 +156,28 @@ std::optional<float> NemoChonkSampledScreen(
       c.constraint != nullptr || sampler.ForcedToken())
     return std::nullopt;
   const float d = c.temperature * std::log(c.min_p);
-  if (!std::isfinite(d))
+  if (!std::isfinite(d) || d < -4.0F)
     return std::nullopt;
   return d - 1e-3F * (1.0F + std::fabs(d));
+}
+
+/// Device-resident exact top-`K` compaction width (`1 <= top_k <= 64`) for
+/// unscreened `GemvQ8` sampled verification (`top_p < 1` or wide `min_p`):
+/// `hipk::TopRows` extracts the exact top-`K` logits on GPU in ~25 us and
+/// copies `rows * K * 8` bytes (`640 B` at `4 x 20`) instead of `4.2 MB`.
+std::optional<int> NemoChonkSampledTopK(
+    const sampling::SamplerState& sampler,
+    std::optional<float> screen) noexcept {
+  if (screen.has_value())
+    return std::nullopt;
+  const auto& c = sampler.config();
+  if (c.temperature <= 0.0F || c.logprobs || c.top_k == 0 ||
+      c.top_k > static_cast<std::uint32_t>(
+                    NemoChonkVerifyShared::kMaxDeviceTopK) ||
+      c.min_keep > c.top_k || c.penalties_enabled() ||
+      c.constraint != nullptr || sampler.ForcedToken())
+    return std::nullopt;
+  return static_cast<int>(c.top_k);
 }
 
 NemoChonkState& Require(g::TextRunnerState& s) {
@@ -811,7 +832,9 @@ public:
       std::vector<speculative::SpeculativeVerifier::StepRequest> requests;
       for (const std::size_t i : group) {
         auto& st = Require(decodes[i].state.get());
-        st.executor->SetSampledScreen(NemoChonkSampledScreen(working[i]));
+        const auto screen = NemoChonkSampledScreen(working[i]);
+        st.executor->SetSampledScreen(screen);
+        st.executor->SetSampledTopK(NemoChonkSampledTopK(working[i], screen));
         if (st.drafter != nullptr)
           st.drafter->SetCpuLookupOnly(cpu_only_draft);
         requests.push_back({*st.verifier, current[i],
@@ -900,7 +923,9 @@ public:
           if (tree.has_value()) {
             result = std::move(*tree);
           } else {
-            st.executor->SetSampledScreen(NemoChonkSampledScreen(working));
+            const auto screen = NemoChonkSampledScreen(working);
+            st.executor->SetSampledScreen(screen);
+            st.executor->SetSampledTopK(NemoChonkSampledTopK(working, screen));
             result = st.verifier->VerifyStep(
                 current, static_cast<std::uint32_t>(st.session().position()),
                 current[0], tok_->eos_id(), static_cast<std::uint32_t>(budget),

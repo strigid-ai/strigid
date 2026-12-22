@@ -890,7 +890,7 @@
           # Strigid: Strix Halo (gfx1151) focused build compiling only core +
           # nemochonk_nano with patched ROCr 10.1 runtime and zero NPU/Loom bloat.
           strigid = (base.override {
-            releaseVersion = "strigid-0.3.1";
+            releaseVersion = "strigid-0.4.0";
             gpuTargets = [ "gfx1151" ];
             iron = null;
             loomRuntime = null;

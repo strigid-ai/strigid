@@ -679,6 +679,87 @@ __global__ __launch_bounds__(256) void RmsNormKernel(
     HcStore(o, out_f16 != 0, i, (xr[i] * scale) * w[i]);
 }
 
+__global__ __launch_bounds__(256) void RmsNormPairKernel(
+    const float* __restrict__ x0, int ldx0, const float* __restrict__ w0,
+    float* __restrict__ out0, int ldo0, const float* __restrict__ x1, int ldx1,
+    const float* __restrict__ w1, float* __restrict__ out1, int ldo1, int dim,
+    float eps) {
+  __shared__ float red[32];
+  const bool second = blockIdx.y != 0;
+  const float* x = second ? x1 : x0;
+  const int ldx = second ? ldx1 : ldx0;
+  const float* w = second ? w1 : w0;
+  float* out = second ? out1 : out0;
+  const int ldo = second ? ldo1 : ldo0;
+  const float* xr = x + static_cast<std::size_t>(blockIdx.x) * ldx;
+  float ss = 0.0f;
+  for (int i = threadIdx.x; i < dim; i += blockDim.x)
+    ss = fmaf(xr[i], xr[i], ss);
+  ss = BlockSum(ss, red);
+  const float scale = 1.0f / sqrtf(ss / dim + eps);
+  float* o = out + static_cast<std::size_t>(blockIdx.x) * ldo;
+  for (int i = threadIdx.x; i < dim; i += blockDim.x)
+    o[i] = (xr[i] * scale) * w[i];
+}
+
+__global__ __launch_bounds__(256) void AddRmsNormDualKernel(
+    const float* __restrict__ mx, const float* __restrict__ upd,
+    float* __restrict__ mres, int ld_res, const float* __restrict__ ffn_w,
+    float* __restrict__ xf, const float* __restrict__ pre_exp_w,
+    float* __restrict__ xs, int ldo, int dim, float eps) {
+  __shared__ float red[32];
+  const int t = blockIdx.x;
+  const float* mxr = mx + static_cast<std::size_t>(t) * ld_res;
+  const float* updr = upd + static_cast<std::size_t>(t) * ld_res;
+  float* mr = mres + static_cast<std::size_t>(t) * ld_res;
+  float ss_res = 0.0f;
+  float ss_mx = 0.0f;
+  for (int i = threadIdx.x; i < ld_res; i += blockDim.x) {
+    const float m = mxr[i];
+    const float r = m + updr[i];
+    mr[i] = r;
+    if (i < dim) {
+      ss_res = fmaf(r, r, ss_res);
+      ss_mx = fmaf(m, m, ss_mx);
+    }
+  }
+  ss_res = BlockSum(ss_res, red);
+  const float scale_res = 1.0f / sqrtf(ss_res / dim + eps);
+  ss_mx = BlockSum(ss_mx, red);
+  const float scale_mx = 1.0f / sqrtf(ss_mx / dim + eps);
+  float* xfr = xf + static_cast<std::size_t>(t) * ldo;
+  float* xsr = xs + static_cast<std::size_t>(t) * ldo;
+  for (int i = threadIdx.x; i < dim; i += blockDim.x) {
+    xfr[i] = (mr[i] * scale_res) * ffn_w[i];
+    xsr[i] = (mxr[i] * scale_mx) * pre_exp_w[i];
+  }
+}
+
+__global__ __launch_bounds__(256) void AddRmsNormKernel(
+    float* __restrict__ mres, const float* __restrict__ upd, int ld_res,
+    const float* __restrict__ norm_w, float* __restrict__ out, int ldo, int dim,
+    int rows, float eps, int all_rows) {
+  __shared__ float red[32];
+  const int t = blockIdx.x;
+  float* mr = mres + static_cast<std::size_t>(t) * ld_res;
+  const float* updr = upd + static_cast<std::size_t>(t) * ld_res;
+  const bool do_norm = out != nullptr && (all_rows != 0 || t == rows - 1);
+  float ss = 0.0f;
+  for (int i = threadIdx.x; i < ld_res; i += blockDim.x) {
+    const float r = mr[i] + updr[i];
+    mr[i] = r;
+    if (do_norm && i < dim)
+      ss = fmaf(r, r, ss);
+  }
+  if (!do_norm)
+    return;
+  ss = BlockSum(ss, red);
+  const float scale = 1.0f / sqrtf(ss / dim + eps);
+  float* orow = out + static_cast<std::size_t>(all_rows != 0 ? t : 0) * ldo;
+  for (int i = threadIdx.x; i < dim; i += blockDim.x)
+    orow[i] = (mr[i] * scale) * norm_w[i];
+}
+
 __global__ __launch_bounds__(256) void LayerNormKernel(
     const float* __restrict__ x, int ldx, const float* __restrict__ w,
     const float* __restrict__ b, float* __restrict__ out, int ldo, int dim,
@@ -721,19 +802,21 @@ constexpr int kConvWaves = 4;
 /// build_gdn_l2_norm does, with the same per-lane order and wave sum the
 /// separate normalization had. A single chunk also moves the history on;
 /// several leave that to GdpConvHistKernel.
-/// 4-row speculative tree mask: row 3 skips rows 1..2 (mode 1) or row 2
-/// (mode 2). Zero overhead when tree_mode == 0.
-__device__ inline bool TreeMasked(int tree_mode, int t, int pos0, int key) {
-  if (tree_mode == 0 || t != 3)
+/// General <= 8-row speculative tree mask: row `t` masks key `pos0 + rel`
+/// (`rel >= 0`) whenever bit `rel` of `topo.anc_mask[t]` is clear. Zero
+/// overhead when `topo.linear != 0`.
+__device__ inline bool TreeMasked(const TreeTopo& topo, int t, int pos0,
+                                  int key) {
+  if (topo.linear != 0 || key < pos0)
     return false;
-  return tree_mode == 1 ? (key == pos0 + 1 || key == pos0 + 2)
-                        : (key == pos0 + 2);
+  const int rel = key - pos0;
+  return rel >= 8 || ((topo.anc_mask[t] >> rel) & 1u) == 0u;
 }
 
 __global__ __launch_bounds__(kWave* kConvWaves) void GdpConvKernel(
     const float* __restrict__ x, int ldx, float* __restrict__ hist,
     const float* __restrict__ w, float* __restrict__ out, int channels,
-    int rows, float* __restrict__ snap, int tree_mode) {
+    int rows, float* __restrict__ snap, TreeTopo topo) {
   const int lane = threadIdx.x % kWave;
   const int group = blockIdx.x * kConvWaves + threadIdx.x / kWave;
   if (group * kConvGroup >= channels)
@@ -758,14 +841,17 @@ __global__ __launch_bounds__(kWave* kConvWaves) void GdpConvKernel(
   }
   const float inv = 1.0f / sqrtf(static_cast<float>(kGdpKey));
   for (int t = t0; t < t1; ++t) {
-    if (tree_mode != 0 && snap != nullptr && t == 3) {
-      const int parent = tree_mode == 1 ? 0 : 1;
-      const float* sn = snap + static_cast<std::size_t>(parent) * 3 * channels;
+    if (topo.linear == 0 && snap != nullptr && t > 0) {
+      const int parent = topo.parent[t];
+      if (parent != t - 1) {
+        const float* sn =
+            snap + static_cast<std::size_t>(parent) * 3 * channels;
 #pragma unroll
-      for (int j = 0; j < 4; ++j) {
-        h0[j] = sn[c[j]];
-        h1[j] = sn[channels + c[j]];
-        h2[j] = sn[2 * channels + c[j]];
+        for (int j = 0; j < 4; ++j) {
+          h0[j] = sn[c[j]];
+          h1[j] = sn[channels + c[j]];
+          h2[j] = sn[2 * channels + c[j]];
+        }
       }
     }
     float v[4];
@@ -881,7 +967,7 @@ __global__ __launch_bounds__(kRecurThreads) void GdpRecurKernel(
     float* __restrict__ state, const float* __restrict__ conv,
     const float* __restrict__ beta, const float* __restrict__ g,
     float* __restrict__ out, int ldo, int rows, float* __restrict__ snap,
-    int tree_mode) {
+    TreeTopo topo) {
   const int h = blockIdx.x;
   const int j = blockIdx.y * kRecurRowsPerBlock + threadIdx.x / kRecurLanes;
   const int sub = threadIdx.x % kRecurLanes;
@@ -953,17 +1039,19 @@ __global__ __launch_bounds__(kRecurThreads) void GdpRecurKernel(
       const int t = t0 + d;
       if (t < rows) {
         if constexpr (kSnap) {
-          if (tree_mode != 0 && t == 3) {
-            const int parent = tree_mode == 1 ? 0 : 1;
-            const float* sn =
-                snap +
-                static_cast<std::size_t>(parent) * kGdpHeads * kGdpValue *
-                    kGdpKey +
-                (static_cast<std::size_t>(h) * kGdpValue + j) * kGdpKey +
-                sub * kRecurKeys;
+          if (topo.linear == 0 && t > 0) {
+            const int parent = topo.parent[t];
+            if (parent != t - 1) {
+              const float* sn =
+                  snap +
+                  static_cast<std::size_t>(parent) * kGdpHeads * kGdpValue *
+                      kGdpKey +
+                  (static_cast<std::size_t>(h) * kGdpValue + j) * kGdpKey +
+                  sub * kRecurKeys;
 #pragma unroll
-            for (int i = 0; i < kRecurKeys; ++i)
-              s[i] = sn[i];
+              for (int i = 0; i < kRecurKeys; ++i)
+                s[i] = sn[i];
+            }
           }
         }
         const In& cur = buf[d];
@@ -1019,7 +1107,7 @@ __global__ __launch_bounds__(kRecurThreads) void GdpRecurFusedKernel(
     const float* __restrict__ proj, int ld_proj, int alpha_off, int beta_off,
     const float* __restrict__ a, const float* __restrict__ dt_bias,
     float* __restrict__ out, int ldo, int rows, float* __restrict__ snap,
-    int tree_mode) {
+    TreeTopo topo) {
   const int h = blockIdx.x;
   const int j = blockIdx.y * kRecurRowsPerBlock + threadIdx.x / kRecurLanes;
   const int sub = threadIdx.x % kRecurLanes;
@@ -1097,17 +1185,19 @@ __global__ __launch_bounds__(kRecurThreads) void GdpRecurFusedKernel(
       const int t = t0 + d;
       if (t < rows) {
         if constexpr (kSnap) {
-          if (tree_mode != 0 && t == 3) {
-            const int parent = tree_mode == 1 ? 0 : 1;
-            const float* sn =
-                snap +
-                static_cast<std::size_t>(parent) * kGdpHeads * kGdpValue *
-                    kGdpKey +
-                (static_cast<std::size_t>(h) * kGdpValue + j) * kGdpKey +
-                sub * kRecurKeys;
+          if (topo.linear == 0 && t > 0) {
+            const int parent = topo.parent[t];
+            if (parent != t - 1) {
+              const float* sn =
+                  snap +
+                  static_cast<std::size_t>(parent) * kGdpHeads * kGdpValue *
+                      kGdpKey +
+                  (static_cast<std::size_t>(h) * kGdpValue + j) * kGdpKey +
+                  sub * kRecurKeys;
 #pragma unroll
-            for (int i = 0; i < kRecurKeys; ++i)
-              s[i] = sn[i];
+              for (int i = 0; i < kRecurKeys; ++i)
+                s[i] = sn[i];
+            }
           }
         }
         const In& cur = buf[d];
@@ -1234,6 +1324,38 @@ __global__ __launch_bounds__(256) void StoreFp8E4m3Kernel(
       FloatToFp8E4m3(x[static_cast<std::size_t>(t) * ldx + i]);
 }
 
+__global__ __launch_bounds__(256) void StoreMqaKvIdxKernel(
+    const float* __restrict__ proj, int ld_proj, int k_off, int v_off,
+    int idx_off, const float* __restrict__ ln_w, const float* __restrict__ ln_b,
+    float ln_eps, __half* __restrict__ k_cache, __half* __restrict__ v_cache,
+    std::uint8_t* __restrict__ idx_cache, int pos0) {
+  __shared__ float red[32];
+  const int t = blockIdx.x;
+  const int tid = threadIdx.x;
+  const float* pr = proj + static_cast<std::size_t>(t) * ld_proj;
+  const std::size_t dst = static_cast<std::size_t>(pos0 + t);
+  if (tid < kHeadDim) {
+    k_cache[dst * kHeadDim + tid] = __float2half_rn(pr[k_off + tid]);
+    v_cache[dst * kHeadDim + tid] = __float2half_rn(pr[v_off + tid]);
+  }
+  const float* xr = pr + idx_off;
+  float sum = 0.0f;
+  if (tid < kIdxDim)
+    sum += xr[tid];
+  const float mean = BlockSum(sum, red) / kIdxDim;
+  float ss = 0.0f;
+  if (tid < kIdxDim) {
+    const float c = xr[tid] - mean;
+    ss = fmaf(c, c, ss);
+  }
+  const float var = BlockSum(ss, red) / kIdxDim;
+  const float scale = 1.0f / sqrtf(var + ln_eps);
+  if (tid < kIdxDim) {
+    const float y = fmaf((xr[tid] - mean) * scale, ln_w[tid], ln_b[tid]);
+    idx_cache[dst * kIdxDim + tid] = FloatToFp8E4m3(y);
+  }
+}
+
 using v16h = _Float16 __attribute__((ext_vector_type(16)));
 using v8u32 = unsigned __attribute__((ext_vector_type(8)));
 
@@ -1269,7 +1391,7 @@ constexpr int kIdxQStride = kIdxHeads * kIdxDim + 8;  // halves (bank-free)
 __global__ __launch_bounds__(256, 4) void IndexerScoreDecodeMmaKernel(
     const float* __restrict__ q, const float* __restrict__ w, float w_scale,
     const std::uint8_t* __restrict__ keys, int n_kv, int pos0, int rows,
-    float* __restrict__ score, int ld, int tree_mode) {
+    float* __restrict__ score, int ld, TreeTopo topo) {
   __shared__ __attribute__((aligned(16))) _Float16 qs[8][kIdxQStride];
   __shared__ float ws[8][kIdxHeads];
   const int tid = threadIdx.x, lane = tid % kWave, wave = tid / kWave;
@@ -1331,7 +1453,7 @@ __global__ __launch_bounds__(256, 4) void IndexerScoreDecodeMmaKernel(
     for (int e = 0; e < 4; ++e) {
       const int t = row_base + 2 * e;
       if (t < rows)
-        *sp = (key > pos0 + t || TreeMasked(tree_mode, t, pos0, key))
+        *sp = (key > pos0 + t || TreeMasked(topo, t, pos0, key))
                   ? -INFINITY
                   : total[e];
       sp += step2;
@@ -2862,7 +2984,7 @@ __global__ __launch_bounds__(256, 4) void IndexerScoreDecodeMmaFilterKernel(
     const std::uint8_t* __restrict__ keys, int n_kv, int pos0, int rows,
     const std::uint32_t* __restrict__ lb, uint2* __restrict__ cand,
     int per_split, std::uint32_t* __restrict__ split_count,
-    std::uint32_t* __restrict__ overflow, int tree_mode) {
+    std::uint32_t* __restrict__ overflow, TreeTopo topo) {
   __shared__ __attribute__((aligned(16))) _Float16 qs[8][kIdxQStride];
   __shared__ float ws[8][kIdxHeads];
   __shared__ std::uint32_t lbs[8];
@@ -2951,7 +3073,7 @@ __global__ __launch_bounds__(256, 4) void IndexerScoreDecodeMmaFilterKernel(
             const int t_local = 2 * e + hi;
             const bool ok = (key < n_kv) && (t_local < rows) &&
                             (key <= pos0 + t_local) &&
-                            !TreeMasked(tree_mode, t_local, pos0, key);
+                            !TreeMasked(topo, t_local, pos0, key);
             const std::uint32_t k_ord = ok ? OrderedKey(total[e]) : 0u;
             const bool pass = ok && (k_ord >= lbs[t_local]);
             const std::uint32_t mask =
@@ -3341,7 +3463,7 @@ __global__ __launch_bounds__(256) void AttentionKernel(
     const __half* __restrict__ vc, int pos0,
     const std::int32_t* __restrict__ sel,
     const std::int32_t* __restrict__ count, int sel_ld, float* __restrict__ out,
-    int ldo, int tree_mode) {
+    int ldo, TreeTopo topo) {
   __shared__ float p[kMaxKeys];
   __shared__ float red[32];
   const int h = blockIdx.x, t = blockIdx.y;
@@ -3376,8 +3498,8 @@ __global__ __launch_bounds__(256) void AttentionKernel(
       const int j = j0 + 8 * u;
       if (lane == 0 && j < n) {
         const int key = ids != nullptr ? ids[j] : j;
-        p[j] = TreeMasked(tree_mode, t, pos0, key) ? -INFINITY
-                                                   : dot * (1.0f / 16.0f);
+        p[j] = TreeMasked(topo, t, pos0, key) ? -INFINITY
+                                              : dot * (1.0f / 16.0f);
       }
     }
   }
@@ -3440,7 +3562,7 @@ __global__ __launch_bounds__(256) void AttentionSplitKernel(
     const __half* __restrict__ vc, int pos0,
     const std::int32_t* __restrict__ sel,
     const std::int32_t* __restrict__ count, int sel_ld, int splits, int rows,
-    float* __restrict__ part, int tree_mode) {
+    float* __restrict__ part, TreeTopo topo) {
   __shared__ __attribute__((aligned(16))) __half ks[kAttnSplitTile]
                                                    [kHeadDim + 8];
   __shared__ float scores[kHeads][kAttnSplitTile + 1];
@@ -3521,7 +3643,7 @@ __global__ __launch_bounds__(256) void AttentionSplitKernel(
       d0 = WaveSum(d0);
       d1 = WaveSum(d1);
       if (lane == 0) {
-        const bool masked = TreeMasked(tree_mode, t, pos0, key_s[u]);
+        const bool masked = TreeMasked(topo, t, pos0, key_s[u]);
         scores[2 * wave][u] = masked ? -INFINITY : d0 * (1.0f / 16.0f);
         scores[2 * wave + 1][u] = masked ? -INFINITY : d1 * (1.0f / 16.0f);
       }
@@ -4205,13 +4327,18 @@ __device__ __forceinline__ std::uint32_t TopKey(float v) {
 /// NaN is never picked. Radix select of the k-th largest key (four 8-bit
 /// histogram passes), then one pass gathers the keys above it and the ties
 /// at it, of which the lowest indices are kept. One block of 1024 threads.
-__global__ __launch_bounds__(1024) void TopRowKernel(
-    const float* __restrict__ x, int n, int k, std::int32_t* __restrict__ ids,
-    float* __restrict__ vals) {
+__global__ __launch_bounds__(1024) void TopRowsKernel(
+    const float* __restrict__ x_base, int ld, int n, int k,
+    std::int32_t* __restrict__ ids_base, float* __restrict__ vals_base,
+    bool check_finite) {
   constexpr int kTieCap = 4096;
+  const int row_idx = blockIdx.x;
+  const float* x = x_base + static_cast<std::size_t>(row_idx) * ld;
+  std::int32_t* ids = ids_base + static_cast<std::size_t>(row_idx) * k;
+  float* vals = vals_base + static_cast<std::size_t>(row_idx) * k;
   __shared__ unsigned hist[256];
   __shared__ std::uint32_t s_prefix, s_mask;
-  __shared__ int s_remaining, s_short;
+  __shared__ int s_remaining, s_short, s_nonfinite;
   __shared__ float a_v[64];
   __shared__ int a_i[64];
   __shared__ int a_n;
@@ -4222,6 +4349,7 @@ __global__ __launch_bounds__(1024) void TopRowKernel(
     s_mask = 0;
     s_remaining = k;
     s_short = 0;
+    s_nonfinite = 0;
     a_n = 0;
     t_n = 0;
   }
@@ -4233,13 +4361,31 @@ __global__ __launch_bounds__(1024) void TopRowKernel(
     const std::uint32_t prefix = s_prefix, mask = s_mask;
     for (int i = threadIdx.x; i < n; i += blockDim.x) {
       const float v = x[i];
-      if (v != v)
+      if (v != v) {
+        if (check_finite && shift == 24)
+          s_nonfinite = 1;
         continue;
+      }
+      if (check_finite && shift == 24 && !isfinite(v)) {
+        s_nonfinite = 1;
+        continue;
+      }
       const std::uint32_t key = TopKey(v);
       if ((key & mask) == prefix)
         atomicAdd(&hist[(key >> shift) & 255u], 1u);
     }
     __syncthreads();
+    if (check_finite && shift == 24 && s_nonfinite != 0) {
+      if (threadIdx.x == 0) {
+        ids[0] = 0;
+        vals[0] = NAN;
+        for (int r = 1; r < k; ++r) {
+          ids[r] = 0x7FFFFFFF;
+          vals[r] = -INFINITY;
+        }
+      }
+      return;
+    }
     if (threadIdx.x == 0) {
       int remaining = s_remaining;
       unsigned cum = 0;
@@ -4718,6 +4864,32 @@ void RmsNorm(hipStream_t s, const float* x, int ldx, const float* w, float* out,
                                        out_f16 ? 1 : 0);
 }
 
+void RmsNormPair(hipStream_t s, const float* x0, int ldx0, const float* w0,
+                 float* out0, int ldo0, const float* x1, int ldx1,
+                 const float* w1, float* out1, int ldo1, int dim, int rows,
+                 float eps) {
+  if (rows > 0)
+    RmsNormPairKernel<<<dim3(rows, 2), 256, 0, s>>>(
+        x0, ldx0, w0, out0, ldo0, x1, ldx1, w1, out1, ldo1, dim, eps);
+}
+
+void AddRmsNormDual(hipStream_t s, const float* mx, const float* upd,
+                    float* mres, int ld_res, const float* ffn_w, float* xf,
+                    const float* pre_exp_w, float* xs, int ldo, int dim,
+                    int rows, float eps) {
+  if (rows > 0)
+    AddRmsNormDualKernel<<<rows, 256, 0, s>>>(
+        mx, upd, mres, ld_res, ffn_w, xf, pre_exp_w, xs, ldo, dim, eps);
+}
+
+void AddRmsNorm(hipStream_t s, float* mres, const float* upd, int ld_res,
+                const float* norm_w, float* out, int ldo, int dim, int rows,
+                float eps, bool all_rows) {
+  if (rows > 0)
+    AddRmsNormKernel<<<rows, 256, 0, s>>>(mres, upd, ld_res, norm_w, out, ldo,
+                                          dim, rows, eps, all_rows ? 1 : 0);
+}
+
 void LayerNorm(hipStream_t s, const float* x, int ldx, const float* w,
                const float* b, float* out, int ldo, int dim, int rows,
                float eps) {
@@ -4727,14 +4899,14 @@ void LayerNorm(hipStream_t s, const float* x, int ldx, const float* w,
 
 void GdpConv(hipStream_t s, const float* x, int ldx, float* hist,
              const float* w, float* out, int channels, int rows, float* snap,
-             int tree_mode) {
+             TreeTopo topo) {
   if (rows <= 0)
     return;
   {
     const unsigned chunks = Blocks(rows, kConvRows);
     GdpConvKernel<<<dim3(Blocks(channels, kConvGroup * kConvWaves), chunks),
                     kWave * kConvWaves, 0, s>>>(
-        x, ldx, hist, w, out, channels, rows, snap, tree_mode);
+        x, ldx, hist, w, out, channels, rows, snap, topo);
     if (chunks > 1)
       GdpConvHistKernel<<<Blocks(channels, 256), 256, 0, s>>>(x, ldx, hist,
                                                               channels, rows);
@@ -4759,13 +4931,13 @@ void GdpConvCapture(hipStream_t s, const float* x, int ldx, const float* hist,
 
 void GdpRecur(hipStream_t s, float* state, const float* conv_out,
               const float* beta, const float* g, float* out, int rows,
-              float* snap, int ldo, const RowCaptures* cap, int tree_mode) {
+              float* snap, int ldo, const RowCaptures* cap, TreeTopo topo) {
   if (rows <= 0)
     return;
   const dim3 grid(kGdpHeads, kGdpValue / kRecurRowsPerBlock);
   if (snap != nullptr) {
     GdpRecurKernel<true><<<grid, kRecurThreads, 0, s>>>(
-        state, conv_out, beta, g, out, ldo, rows, snap, tree_mode);
+        state, conv_out, beta, g, out, ldo, rows, snap, topo);
     return;
   }
   // Captures split the rows into runs; each run carries the state on in
@@ -4780,7 +4952,7 @@ void GdpRecur(hipStream_t s, float* state, const float* conv_out,
       const std::size_t t = static_cast<std::size_t>(r0);
       GdpRecurKernel<false><<<grid, kRecurThreads, 0, s>>>(
           state, conv_out + t * kGdpChannels, beta + t * kGdpSteps * kGdpHeads,
-          g + t * kGdpHeads, out + t * ldo, ldo, r1 - r0, nullptr, 0);
+          g + t * kGdpHeads, out + t * ldo, ldo, r1 - r0, nullptr, {});
       r0 = r1;
     }
     if (c < n)
@@ -4792,19 +4964,19 @@ void GdpRecur(hipStream_t s, float* state, const float* conv_out,
 void GdpRecurFused(hipStream_t s, float* state, const float* conv_out,
                    const float* proj, int ld_proj, int alpha_off, int beta_off,
                    const float* a, const float* dt_bias, float* out, int rows,
-                   float* snap, int ldo, int tree_mode) {
+                   float* snap, int ldo, TreeTopo topo) {
   if (rows <= 0)
     return;
   const dim3 grid(kGdpHeads, kGdpValue / kRecurRowsPerBlock);
   if (snap != nullptr) {
     GdpRecurFusedKernel<true><<<grid, kRecurThreads, 0, s>>>(
         state, conv_out, proj, ld_proj, alpha_off, beta_off, a, dt_bias, out,
-        ldo, rows, snap, tree_mode);
+        ldo, rows, snap, topo);
     return;
   }
   GdpRecurFusedKernel<false><<<grid, kRecurThreads, 0, s>>>(
       state, conv_out, proj, ld_proj, alpha_off, beta_off, a, dt_bias, out, ldo,
-      rows, nullptr, 0);
+      rows, nullptr, {});
 }
 
 void GdpGateNorm(hipStream_t s, float* o, const float* gate, int ld_gate,
@@ -4831,14 +5003,25 @@ void StoreFp8E4m3Rows(hipStream_t s, const float* x, int ldx,
                                                           pos0, total);
 }
 
+void StoreMqaKvIdx(hipStream_t s, const float* proj, int ld_proj, int k_off,
+                   int v_off, int idx_off, const float* ln_w,
+                   const float* ln_b, float ln_eps, __half* k_cache,
+                   __half* v_cache, std::uint8_t* idx_cache, int pos0,
+                   int rows) {
+  if (rows > 0)
+    StoreMqaKvIdxKernel<<<rows, 256, 0, s>>>(
+        proj, ld_proj, k_off, v_off, idx_off, ln_w, ln_b, ln_eps, k_cache,
+        v_cache, idx_cache, pos0);
+}
+
 void IndexerScores(hipStream_t s, const float* q, const float* w, float w_scale,
                    const std::uint8_t* keys, int n_kv, int pos0, int rows,
-                   float* score, int ld, int tree_mode) {
+                   float* score, int ld, TreeTopo topo) {
   if (rows <= 0 || n_kv <= 0)
     return;
   IndexerScoreDecodeMmaKernel<<<
       dim3(Blocks(rows, 8), Blocks(n_kv, kIdxTileKeys)), 256, 0, s>>>(
-      q, w, w_scale, keys, n_kv, pos0, rows, score, ld, tree_mode);
+      q, w, w_scale, keys, n_kv, pos0, rows, score, ld, topo);
 }
 
 void IndexerScoresMma(hipStream_t s, const float* q, const float* w,
@@ -4945,7 +5128,7 @@ bool IndexerTopKDecodeFiltered(hipStream_t s, const float* q, const float* w,
                                int n_kv, int pos0, int rows, int k,
                                float* scratch, std::size_t scratch_floats,
                                std::int32_t* sel, std::int32_t* count,
-                               int tree_mode) {
+                               TreeTopo topo) {
   if (rows <= 0 || rows > 8 || k != kMaxKeys || pos0 < 32768 ||
       scratch == nullptr)
     return false;
@@ -4985,7 +5168,7 @@ bool IndexerTopKDecodeFiltered(hipStream_t s, const float* q, const float* w,
   IndexerScoreDecodeMmaFilterKernel<<<dim3(1, kDecodeFilterSplits), 256, 0,
                                       s>>>(
       q, w, w_scale, keys, n_kv, pos0, rows, lb, cand, per_split, split_count,
-      overflow, tree_mode);
+      overflow, topo);
   TopKCandKernel<kDecodeFilterSplits><<<rows, kTopKThreads, 0, s>>>(
       cand, per_split, split_count, overflow, k, sel, count);
   // Each split covers at most ceil(ceil(n_kv / kIdxTileKeys) /
@@ -5008,7 +5191,7 @@ bool IndexerTopKDecodeFiltered(hipStream_t s, const float* q, const float* w,
 void Attention(hipStream_t s, const float* q, int ldq, const __half* k_cache,
                const __half* v_cache, int pos0, int rows,
                const std::int32_t* sel, const std::int32_t* count, int sel_ld,
-               float* out, int ldo, float* scratch, int tree_mode) {
+               float* out, int ldo, float* scratch, TreeTopo topo) {
   if (rows <= 0)
     return;
   if (scratch != nullptr && pos0 + rows >= 256 && rows <= 16) {
@@ -5017,13 +5200,13 @@ void Attention(hipStream_t s, const float* q, int ldq, const __half* k_cache,
     constexpr int splits = 32;
     AttentionSplitKernel<<<dim3(splits, rows), 256, 0, s>>>(
         q, ldq, k_cache, v_cache, pos0, sel, count, sel_ld, splits, rows,
-        scratch, tree_mode);
+        scratch, topo);
     AttentionCombineKernel<<<dim3(kHeads, rows), 256, 0, s>>>(scratch, splits,
                                                               rows, out, ldo);
     return;
   }
   AttentionKernel<<<dim3(kHeads, rows), 256, 0, s>>>(
-      q, ldq, k_cache, v_cache, pos0, sel, count, sel_ld, out, ldo, tree_mode);
+      q, ldq, k_cache, v_cache, pos0, sel, count, sel_ld, out, ldo, topo);
 }
 
 void RouterSelect(hipStream_t s, const float* logits, const float* bias,
@@ -5067,6 +5250,12 @@ void MoeUp(hipStream_t s, const Mxfp4Experts& up, const float* latent,
     case 4:
       grp.template operator()<4>();
       break;
+    case 5:
+      grp.template operator()<5>();
+      break;
+    case 6:
+      grp.template operator()<6>();
+      break;
     default:
       grp.template operator()<kMoeGroup>();
       break;
@@ -5100,6 +5289,12 @@ void MoeDown(hipStream_t s, const Mxfp4Experts& down, const float* h,
     case 4:
       grp.template operator()<4>();
       break;
+    case 5:
+      grp.template operator()<5>();
+      break;
+    case 6:
+      grp.template operator()<6>();
+      break;
     default:
       grp.template operator()<kMoeGroup>();
       break;
@@ -5122,7 +5317,15 @@ void ArgmaxRows(hipStream_t s, const float* x, int ld, int n, int rows,
 void TopRow(hipStream_t s, const float* x, int n, int k, std::int32_t* ids,
             float* vals) {
   if (k > 0 && n > 0)
-    TopRowKernel<<<1, 1024, 0, s>>>(x, n, k, ids, vals);
+    TopRowsKernel<<<1, 1024, 0, s>>>(x, n, n, k, ids, vals, false);
+}
+
+void TopRows(hipStream_t s, const float* x, int ld, int n, int rows, int k,
+             std::int32_t* ids, float* vals) {
+  if (k > 64)
+    throw std::logic_error("nemochonk: TopRows k > 64");
+  if (rows > 0 && k > 0 && n > 0)
+    TopRowsKernel<<<rows, 1024, 0, s>>>(x, ld, n, k, ids, vals, true);
 }
 
 void RepackQ8(hipStream_t s, const void* raw, std::int8_t* qs, __half* d,

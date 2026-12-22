@@ -441,7 +441,8 @@ std::size_t ScreenScratchBytes(int n, int rows) {
 
 void ScreenScratchView(const void* scratch, int n, const int** count_dev,
                        const std::int32_t** list_dev,
-                       const float** vals_dev) noexcept {
+                       const float** vals_dev,
+                       const std::uint32_t** lmax_dev) noexcept {
   const auto* sc = static_cast<const Scratch*>(scratch);
   const auto* list = reinterpret_cast<const std::int32_t*>(sc + 1);
   const auto* vals = reinterpret_cast<const float*>(
@@ -452,6 +453,8 @@ void ScreenScratchView(const void* scratch, int n, const int** count_dev,
     *list_dev = list;
   if (vals_dev)
     *vals_dev = vals;
+  if (lmax_dev)
+    *lmax_dev = sc->lmax;
 }
 
 void ScreenHead(hipStream_t s, const Q8Matrix& w, const ScreenMatrix& screen,

@@ -37,6 +37,7 @@ bool StderrIsTerminal() noexcept { return ::isatty(STDERR_FILENO) != 0; }
 
 #include "src/models/nemochonk_nano/text/nemochonk_gufo_adapter.hpp"
 #include "src/models/nemochonk_nano/strigid_speculative_lookup.hpp"
+#include "src/models/nemochonk_nano/strigid_speculative_tree.hpp"
 #include "src/serving/api/api_auth.hpp"
 #include "src/serving/api/strigid_multimodal_handoff.hpp"
 #include "src/serving/text/thinking_answer_room.hpp"
@@ -812,6 +813,167 @@ void TestV031KernelMathParity() {
   }
 }
 
+void TestV040HybridTreeAndSampledScreen() {
+  using namespace gufo::models::nemochonk::strigid;
+
+  // 1. Sibling-pair topology (`MtpDraftTree` Step 1 `M = 2`): row 0 (`d0`) at
+  //    `pos0` attends to `[0..pos0]`, while row 1 (`d0_alt`) at `pos0 + 1`
+  //    attends to `[0..pos0 - 1]` and `pos0 + 1` while masking `pos0` (`d0`).
+  const auto sib = MakeSiblingPairTopo();
+  assert(sib.linear == 0);
+  assert(!IsTreeKeyMasked(sib, 0, 100, 99));
+  assert(!IsTreeKeyMasked(sib, 0, 100, 100));
+  assert(!IsTreeKeyMasked(sib, 1, 100, 99));
+  assert(IsTreeKeyMasked(sib, 1, 100, 100));   // masks sibling d0!
+  assert(!IsTreeKeyMasked(sib, 1, 100, 101));  // sees self d0_alt!
+
+  // 2. EV-gated 8-seat hybrid tree construction (`BuildHybridGreedyTree`):
+  //    Forked distribution at depth 0 (`p0 ~ 0.60 / 0.34`) with strong branches
+  //    and a 2-token session lookup tail -> expands up to 8 valid topological
+  //    rows (`parent[t] < t`), with exact ancestor bitmasks.
+  const std::int32_t ids0[4] = {10, 20, 30, 40};
+  const float lg0[4] = {5.0f, 4.43f, -4.0f, -5.0f};  // p0 ~ [0.635, 0.359, ...]
+  const std::int32_t ids1a[4] = {11, 12, 13, 14};
+  const float lg1a[4] = {5.0f, 4.1f, -4.0f, -5.0f};  // p1a ~ [0.708, 0.288, ...]
+  const std::int32_t ids1b[4] = {21, 22, 23, 24};
+  const float lg1b[4] = {6.0f, 1.0f, -4.0f, -5.0f};  // p1b ~ [0.993, ...]
+  const std::int32_t ids2[4] = {111, 112, 113, 114};
+  const float lg2[4] = {6.0f, 1.0f, -4.0f, -5.0f};   // p2 ~ [0.993, ...]
+  const std::int32_t tail[2] = {501, 502};
+
+  HybridDraftInputs in;
+  in.root_token = 1;
+  in.max_rows = 8;
+  in.vocab_size = 262144;
+  in.ids0 = ids0;
+  in.lg0 = lg0;
+  in.k0 = 4;
+  in.ids1a = ids1a;
+  in.lg1a = lg1a;
+  in.k1a = 4;
+  in.ids1b = ids1b;
+  in.lg1b = lg1b;
+  in.k1b = 4;
+  in.ids2 = ids2;
+  in.lg2 = lg2;
+  in.k2 = 4;
+  in.lookup_tail = tail;
+  in.tail_from_session = true;
+
+  const auto plan = BuildHybridGreedyTree(in, [](std::int32_t t) {
+    return t == 2;  // token 2 is EOS
+  });
+  assert(plan.rows == 8);
+  assert(plan.topo.linear == 0);
+  for (int r = 1; r < plan.rows; ++r) {
+    const int p = plan.topo.parent[r];
+    assert(p >= 0 && p < r);
+    // Row r must see all ancestors of p plus itself, and mask non-ancestors.
+    assert(plan.topo.anc_mask[r] ==
+           static_cast<std::uint8_t>(plan.topo.anc_mask[p] | (1u << r)));
+    assert(!IsTreeKeyMasked(plan.topo, r, 500, 499));
+    assert(!IsTreeKeyMasked(plan.topo, r, 500, 500));
+    assert(!IsTreeKeyMasked(plan.topo, r, 500, 500 + p));
+    assert(!IsTreeKeyMasked(plan.topo, r, 500, 500 + r));
+  }
+
+  // Simulate trunk choosing `d0_alt -> d0_alt_1` (`20 -> 21`): must accept both
+  // branch tokens in a single pass!
+  int seat_20 = -1, seat_21 = -1;
+  for (int r = 1; r < plan.rows; ++r) {
+    if (plan.tokens[static_cast<std::size_t>(r)] == 20)
+      seat_20 = r;
+    if (plan.tokens[static_cast<std::size_t>(r)] == 21)
+      seat_21 = r;
+  }
+  assert(seat_20 > 0 && seat_21 > seat_20);
+  std::array<std::int32_t, 8> fake_pred{};
+  fake_pred.fill(999);
+  fake_pred[0] = 20;
+  fake_pred[static_cast<std::size_t>(seat_20)] = 21;
+  fake_pred[static_cast<std::size_t>(seat_21)] = 777;
+  const auto accepted = WalkAcceptedGreedyTree(
+      plan, [&](int pr, int /*cr*/, std::int32_t ctok) {
+        return fake_pred[static_cast<std::size_t>(pr)] == ctok;
+      });
+  assert((accepted == std::vector<int>{0, seat_20, seat_21}));
+
+  // 3. Stop-token promotion: if `ids0[0]` is EOS (2), seat 1 promotes `ids0[1]`
+  //    (20) rather than wasting a verification row on EOS.
+  const std::int32_t ids0_eos[2] = {2, 20};
+  const float lg0_eos[2] = {5.0f, 4.0f};
+  HybridDraftInputs eos_in = in;
+  eos_in.ids0 = ids0_eos;
+  eos_in.lg0 = lg0_eos;
+  eos_in.k0 = 2;
+  eos_in.lookup_tail = {};
+  const auto eos_plan =
+      BuildHybridGreedyTree(eos_in, [](std::int32_t t) { return t == 2; });
+  assert(eos_plan.rows >= 2 && eos_plan.tokens[1] == 20);
+
+  // 4. Low-EV gating: when one linear path is confident and all branches have
+  //    negligible probability (< 0.01), `plan.rows` stays at 4 (`GemvQ8<4>`,
+  //    `linear == 1`) instead of wasting MoE bandwidth on 1% branches.
+  const float lg_sharp[4] = {12.0f, 0.0f, -5.0f, -8.0f};
+  HybridDraftInputs sharp_in = in;
+  sharp_in.lg0 = lg_sharp;
+  sharp_in.lg1a = lg_sharp;
+  sharp_in.lg2 = lg_sharp;
+  sharp_in.lookup_tail = {};
+  const auto sharp_plan =
+      BuildHybridGreedyTree(sharp_in, [](std::int32_t t) { return t == 2; });
+  assert(sharp_plan.rows == 4);
+  assert(sharp_plan.topo.linear == 1);
+
+  // 4b. `tail_from_d1` session lookup short-circuit (skips Step-2 MTP GPU pass
+  //     and extends `[root, d0, d1]` with up to 5 session tokens -> 8 rows):
+  const std::int32_t d1_tail[5] = {50, 51, 52, 53, 54};
+  HybridDraftInputs d1_tail_in = sharp_in;
+  d1_tail_in.ids2 = nullptr;
+  d1_tail_in.lg2 = nullptr;
+  d1_tail_in.k2 = 0;
+  d1_tail_in.tail_from_d1 = true;
+  d1_tail_in.tail_from_session = true;
+  d1_tail_in.lookup_tail = d1_tail;
+  const auto d1_tail_plan =
+      BuildHybridGreedyTree(d1_tail_in, [](std::int32_t t) { return t == 2; });
+  assert(d1_tail_plan.rows == 8);
+  assert(d1_tail_plan.topo.linear == 1);
+  assert(d1_tail_plan.tokens[3] == 50 && d1_tail_plan.tokens[7] == 54);
+
+  // 5. Hazard-free GPU KV/hidden compaction wave planner:
+  //    - `[0, 4, 5]` (`dst = {1, 2}`, `src = {4, 5}` disjoint) -> 1 wave!
+  //    - `[0, 2, 3]` (`2 -> 1` then `3 -> 2`, `dst 2 == src 2`) -> 2 waves!
+  const auto w_disjoint = PlanHazardFreeCompaction(std::vector<int>{0, 4, 5});
+  assert(w_disjoint.size() == 1 && w_disjoint[0].size() == 2);
+  const auto w_overlap = PlanHazardFreeCompaction(std::vector<int>{0, 2, 3});
+  assert(w_overlap.size() == 2 && w_overlap[0].size() == 1 &&
+         w_overlap[1].size() == 1);
+  assert(w_overlap[0][0].src == 2 && w_overlap[0][0].dst == 1);
+  assert(w_overlap[1][0].src == 3 && w_overlap[1][0].dst == 2);
+
+  // 6. Soundness certificate `ProveCompactSampledRowExact`:
+  //    - `llm-ab-bench` `SAMPLED` (`T=1.0, top_p=0.95, top_k=20, min_p=0.005`)
+  //      with 25 survivors above `upper_cut = 10.0` -> proven exact!
+  std::vector<float> surv25;
+  for (int i = 0; i < 25; ++i)
+    surv25.push_back(21.0f - 0.4f * static_cast<float>(i));  // 21.0 .. 11.4
+  assert(ProveCompactSampledRowExact(surv25, 10.0f, 262144, 1.0f, 20, 0.95f,
+                                     0.005f, 1));
+  //    - Peaked row with only 3 survivors `[25.0, 21.0, 19.0]` above
+  //      `upper_cut = 14.0` (`T=1.0, top_p=0.95, top_k=20`): first 2 tokens
+  //      already carry > 99.7% mass even if 17 missing tokens sat at `14.0` ->
+  //      proven exact!
+  const std::vector<float> peaked{25.0f, 21.0f, 19.0f};
+  assert(ProveCompactSampledRowExact(peaked, 14.0f, 262144, 1.0f, 20, 0.95f,
+                                     0.005f, 1));
+  //    - Loose screen `upper_cut = 24.5` with `top_k = 0, top_p = 0.95` where
+  //      262k missing tokens at `24.5` could overwhelm `[25.0]` -> MUST return
+  //      `false` so `EnsureRowUnscreened` falls back to exact full Q8 row!
+  assert(!ProveCompactSampledRowExact(peaked, 24.5f, 262144, 1.0f, 0, 0.95f,
+                                      0.0f, 1));
+}
+
 }  // namespace
 
 int main() {
@@ -823,6 +985,7 @@ int main() {
   TestNemoChonkMediumEffortOverride();
   TestFp8E4m3Codec();
   TestV031KernelMathParity();
-  std::cout << "strigid_core_tests: ALL 8 TEST SUITES PASSED.\n";
+  TestV040HybridTreeAndSampledScreen();
+  std::cout << "strigid_core_tests: ALL 9 TEST SUITES PASSED.\n";
   return 0;
 }

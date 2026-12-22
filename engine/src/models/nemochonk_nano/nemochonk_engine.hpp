@@ -329,13 +329,13 @@ public:
   /// (hipk::ScreenHead with that margin): the values of every row that can
   /// come within it of the row's maximum are the full head's, the others
   /// -inf (0: greedy verification, the argmax).
-  /// tree_mode (when rows == 4):
-  ///   0: linear chain [a, d0, d1, d2], parents [-1, 0, 1, 2]
-  ///   1: branch at 0  [a, d0, d1, d0_alt], parents [-1, 0, 1, 0]
-  ///   2: branch at 1  [a, d0, d1, d1_alt], parents [-1, 0, 1, 1]
+  /// `tree_topo` specifies an optional <= 8-row speculative tree topology.
   void Verify(Session& s, std::span<const std::int32_t> tokens,
               float* logits_out, std::optional<float> screen = {},
-              int tree_mode = 0);
+              hipk::TreeTopo tree_topo = {});
+  /// Recomputes full Q8 logits for row `global_row` of the current pending
+  /// `Verify` / `VerifyBatch` pass into `logits_base + global_row * kVocab`.
+  void UnscreenVerifyRow(int global_row, float* logits_base);
   /// Makes `row` (logits of the session's frontier, as Verify left them) the
   /// session's logits; `screened` as Verify's `screen`.
   void SetFrontierLogits(Session& s, const float* row, bool screened);
@@ -345,10 +345,11 @@ public:
   /// Keeps the first `keep` (1..rows) rows of the last Verify: the session
   /// stands after them, as if Decode had run just those tokens.
   void Accept(Session& s, int keep);
-  /// Commits the verified path ending at row `accept_row` (0..rows-1) of a
-  /// Verify(..., tree_mode) pass, copying row 3's MQA KV/idx into the branch
-  /// slot when tree_mode != 0 and accept_row == 3.
-  void AcceptTree(Session& s, int accept_row);
+  /// Commits the verified root-to-frontier path `accepted_rows` (strictly
+  /// increasing indices `0 == accepted_rows[0] < ... < verify_rows_`) of a
+  /// `Verify(..., tree_topo)` pass, compacting MQA KV/idx and MTP follow inputs
+  /// in hazard-free waves.
+  void AcceptTree(Session& s, std::span<const int> accepted_rows);
 
   /// One pass of up to kPassRows tokens with the logits of every row in
   /// `logits_dev` [rows][vocab] (the oracle's teacher forcing).
@@ -361,10 +362,12 @@ public:
   void ArgmaxHost(const float* logits, int rows, std::int32_t* ids,
                   float* max_vals = nullptr);
   /// Device view of the last `ScreenHead` pass's compact survivor buffer
-  /// (`*count_dev` entries in `codes_dev` (`row * kVocab + id`) and `vals_dev`).
-  void ScreenSurvivorsDevice(const int** count_dev,
-                             const std::int32_t** codes_dev,
-                             const float** vals_dev) const noexcept;
+  /// (`*count_dev` entries in `codes_dev` (`row * kVocab + id`), `vals_dev`,
+  /// and optional `lmax_dev` `[0..kMaxScreenRows)`).
+  void ScreenSurvivorsDevice(
+      const int** count_dev, const std::int32_t** codes_dev,
+      const float** vals_dev,
+      const std::uint32_t** lmax_dev = nullptr) const noexcept;
 
   /// Rows the shortlist head rescores exactly.
   static constexpr int kShortlist = 1536;
@@ -392,6 +395,17 @@ public:
   /// directly, synchronizing once via pinned DMA).
   void MtpDraftTree2(Session& s, std::int32_t token0, int k, std::int32_t* ids0,
                      float* logits0, std::int32_t* ids1, float* logits1);
+  /// Three-step, two-branch device-chained greedy tree draft:
+  ///   - Step 0 (`token0` -> `ids0[0..k)`),
+  ///   - Step 1 batched (`M = 2`) over both `(ids0[0], ids0[1])` scored in a
+  ///     single `101 MB` 1-bit sign-matrix sweep (`SignScoresChunkTopPair` ->
+  ///     `ids1a[0..k)` and `ids1b[0..k)`),
+  ///   - Step 2 chained on device from `ids1a[0]` -> `ids2[0..k)`,
+  /// synchronizing once via pinned DMA.
+  void MtpDraftTree(Session& s, std::int32_t token0, int k, std::int32_t* ids0,
+                    float* logits0, std::int32_t* ids1a, float* logits1a,
+                    std::int32_t* ids1b, float* logits1b, std::int32_t* ids2,
+                    float* logits2);
 
   struct BatchDraftReq {
     Session* session{nullptr};
@@ -482,7 +496,7 @@ private:
   /// to `hidden_out` when non-null.
   void MtpRows(Session& s, Scratch& sc, const std::int32_t* tokens,
                const float* h, int rows, std::size_t mpos0, float* hidden_out,
-               bool kv_only = false);
+               bool kv_only = false, bool all_hidden = false);
   /// After a pass of sc rows at `pos0` that keeps `keep` rows: runs the MTP
   /// rows up to position pos0 + keep - 2 and saves h_last.
   void MtpFollow(Session& s, Scratch& sc, std::size_t pos0, int keep);
@@ -561,8 +575,8 @@ private:
   float* snap_{};
   std::size_t verify_pos0_{0};
   int verify_rows_{0};
-  int verify_tree_mode_{0};
-  std::int32_t verify_row3_token_{0};
+  hipk::TreeTopo verify_tree_topo_{};
+  std::array<std::int32_t, kMaxVerifyRows> verify_tokens_{};
   const Session* verify_session_{nullptr};
 };
 

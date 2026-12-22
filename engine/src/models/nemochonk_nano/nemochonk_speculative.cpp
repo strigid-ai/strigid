@@ -39,9 +39,10 @@ NemoChonkVerifyShared::NemoChonkVerifyShared(
           std::size_t{Engine::kMaxBatchRows} * kVocabRow * sizeof(float),
           hipHostMallocDefault),
       "verification logits");
-  Hip(hipHostMalloc(reinterpret_cast<void**>(&survivor_count_), sizeof(int),
+  Hip(hipHostMalloc(reinterpret_cast<void**>(&survivor_hdr_),
+                    (hipk::kMaxScreenRows + 1) * sizeof(std::uint32_t),
                     hipHostMallocDefault),
-      "screen survivor count");
+      "screen survivor header");
   Hip(hipHostMalloc(reinterpret_cast<void**>(&survivor_codes_),
                     kMaxFastSurvivors * sizeof(std::int32_t),
                     hipHostMallocDefault),
@@ -49,15 +50,25 @@ NemoChonkVerifyShared::NemoChonkVerifyShared(
   Hip(hipHostMalloc(reinterpret_cast<void**>(&survivor_vals_),
                     kMaxFastSurvivors * sizeof(float), hipHostMallocDefault),
       "screen survivor vals");
+  const std::size_t topk_elems =
+      std::size_t{Engine::kMaxBatchRows} * static_cast<std::size_t>(kMaxDeviceTopK);
+  Hip(hipMalloc(&topk_ids_dev_, topk_elems * sizeof(std::int32_t)),
+      "device topk ids");
+  Hip(hipMalloc(&topk_vals_dev_, topk_elems * sizeof(float)),
+      "device topk vals");
 }
 
 NemoChonkVerifyShared::~NemoChonkVerifyShared() {
   if (verify_logits_ != nullptr)
     (void)hipFree(verify_logits_);
+  if (topk_ids_dev_ != nullptr)
+    (void)hipFree(topk_ids_dev_);
+  if (topk_vals_dev_ != nullptr)
+    (void)hipFree(topk_vals_dev_);
   if (host_rows_ != nullptr)
     (void)hipHostFree(host_rows_);
-  if (survivor_count_ != nullptr)
-    (void)hipHostFree(survivor_count_);
+  if (survivor_hdr_ != nullptr)
+    (void)hipHostFree(survivor_hdr_);
   if (survivor_codes_ != nullptr)
     (void)hipHostFree(survivor_codes_);
   if (survivor_vals_ != nullptr)
@@ -66,27 +77,44 @@ NemoChonkVerifyShared::~NemoChonkVerifyShared() {
 
 void NemoChonkVerifyShared::ClearScreenedSurvivors() noexcept {
   row_compact_valid_.fill(false);
+  row_unscreened_.fill(false);
+  row_upper_cut_.fill(INFINITY);
+  row_exact_topk_.fill(0);
+}
+
+void NemoChonkVerifyShared::EnsureRowUnscreened(std::size_t global_row) {
+  if (global_row >= row_unscreened_.size() || row_unscreened_[global_row])
+    return;
+  engine_->UnscreenVerifyRow(static_cast<int>(global_row), verify_logits_);
+  row_unscreened_[global_row] = true;
 }
 
 bool NemoChonkVerifyShared::CaptureScreenedSurvivors(std::size_t rows,
-                                                     std::size_t vocab) {
+                                                     std::size_t vocab,
+                                                     float margin) {
   ClearScreenedSurvivors();
   if (rows == 0 || rows > static_cast<std::size_t>(Engine::kMaxBatchRows))
     return false;
   const int* count_dev = nullptr;
   const std::int32_t* codes_dev = nullptr;
   const float* vals_dev = nullptr;
-  engine_->ScreenSurvivorsDevice(&count_dev, &codes_dev, &vals_dev);
-  if (count_dev == nullptr || codes_dev == nullptr || vals_dev == nullptr)
+  const std::uint32_t* lmax_dev = nullptr;
+  engine_->ScreenSurvivorsDevice(&count_dev, &codes_dev, &vals_dev, &lmax_dev);
+  if (count_dev == nullptr || codes_dev == nullptr || vals_dev == nullptr ||
+      lmax_dev == nullptr)
     return false;
-  // Speculatively stage the first `kFirstCopy` survivors alongside `count_dev`
-  // (`ScreenScratchBytes` allocates `kVocab * kScreenTokens >= 2M` slots) so
-  // typical `min_p` steps (`m <= 512`) complete in one stream synchronization.
-  constexpr int kFirstCopy = 512;
+  // Stage `lmax[0..kMaxScreenRows)` + `count` (68 contiguous bytes) and the
+  // first `kFirstCopy` survivors together so `top_k`/`top_p`/`min_p` steps
+  // (`m <= 2048`) complete in a single stream synchronization.
+  constexpr int kFirstCopy = 2048;
   static_assert(static_cast<std::size_t>(kFirstCopy) <= kMaxFastSurvivors);
-  *survivor_count_ = -1;
-  Hip(hipMemcpyAsync(survivor_count_, count_dev, sizeof(int),
+  survivor_hdr_[hipk::kMaxScreenRows] = ~std::uint32_t{0};
+  Hip(hipMemcpyAsync(survivor_hdr_, lmax_dev,
+                     hipk::kMaxScreenRows * sizeof(std::uint32_t),
                      hipMemcpyDeviceToHost, engine_->stream()),
+      "screen survivor lmax");
+  Hip(hipMemcpyAsync(survivor_hdr_ + hipk::kMaxScreenRows, count_dev,
+                     sizeof(int), hipMemcpyDeviceToHost, engine_->stream()),
       "screen survivor count");
   Hip(hipMemcpyAsync(survivor_codes_, codes_dev,
                      static_cast<std::size_t>(kFirstCopy) *
@@ -98,7 +126,8 @@ bool NemoChonkVerifyShared::CaptureScreenedSurvivors(std::size_t rows,
                      hipMemcpyDeviceToHost, engine_->stream()),
       "screen survivor vals head");
   Hip(hipStreamSynchronize(engine_->stream()), "screen survivors");
-  const int m = *survivor_count_;
+  int m = 0;
+  std::memcpy(&m, survivor_hdr_ + hipk::kMaxScreenRows, sizeof(m));
   if (m <= 0 || static_cast<std::size_t>(m) > kMaxFastSurvivors)
     return false;
   if (m > kFirstCopy) {
@@ -117,8 +146,13 @@ bool NemoChonkVerifyShared::CaptureScreenedSurvivors(std::size_t rows,
   std::array<std::vector<std::pair<sampling::TokenId, float>>,
              Engine::kMaxBatchRows>
       pairs;
-  for (std::size_t r = 0; r < rows; ++r)
-    pairs[r].reserve(64);
+  for (std::size_t r = 0; r < rows; ++r) {
+    pairs[r].reserve(128);
+    const float lmax = hipk::ScreenUnkey(survivor_hdr_[r]);
+    if (!std::isfinite(lmax))
+      return false;
+    row_upper_cut_[r] = lmax + margin;
+  }
   for (int j = 0; j < m; ++j) {
     const int code = survivor_codes_[j];
     const float val = survivor_vals_[j];
@@ -152,6 +186,63 @@ bool NemoChonkVerifyShared::CaptureScreenedSurvivors(std::size_t rows,
   }
   for (std::size_t r = 0; r < rows; ++r)
     row_compact_valid_[r] = true;
+  return true;
+}
+
+bool NemoChonkVerifyShared::CaptureExactTopK(std::size_t rows,
+                                             std::size_t vocab, int k) {
+  ClearScreenedSurvivors();
+  if (rows == 0 || rows > static_cast<std::size_t>(Engine::kMaxBatchRows) ||
+      vocab == 0 || k <= 0 || k > kMaxDeviceTopK)
+    return false;
+  const int kk = static_cast<int>(std::min<std::size_t>(
+      static_cast<std::size_t>(k), vocab));
+  const std::size_t total = rows * static_cast<std::size_t>(kk);
+  static_assert(std::size_t{Engine::kMaxBatchRows} *
+                    static_cast<std::size_t>(kMaxDeviceTopK) <=
+                kMaxFastSurvivors);
+  hipk::TopRows(engine_->stream(), verify_logits_, static_cast<int>(kVocabRow),
+                static_cast<int>(vocab), static_cast<int>(rows), kk,
+                topk_ids_dev_, topk_vals_dev_);
+  Hip(hipMemcpyAsync(survivor_codes_, topk_ids_dev_,
+                     total * sizeof(std::int32_t), hipMemcpyDeviceToHost,
+                     engine_->stream()),
+      "topk survivor ids");
+  Hip(hipMemcpyAsync(survivor_vals_, topk_vals_dev_, total * sizeof(float),
+                     hipMemcpyDeviceToHost, engine_->stream()),
+      "topk survivor vals");
+  Hip(hipStreamSynchronize(engine_->stream()), "topk survivors");
+
+  std::pair<sampling::TokenId, float> buf[kMaxDeviceTopK];
+  for (std::size_t r = 0; r < rows; ++r) {
+    const std::int32_t* rids =
+        survivor_codes_ + r * static_cast<std::size_t>(kk);
+    const float* rvals = survivor_vals_ + r * static_cast<std::size_t>(kk);
+    if (!std::isfinite(rvals[0]))
+      throw sampling::NonfiniteLogits("NemoChonk logits are not finite");
+    if (rids[0] < 0 || static_cast<std::size_t>(rids[0]) >= vocab)
+      return false;
+    row_argmax_[r] = static_cast<sampling::TokenId>(rids[0]);
+    std::size_t cnt = 0;
+    for (int j = 0; j < kk; ++j) {
+      if (rids[j] >= 0 && static_cast<std::size_t>(rids[j]) < vocab &&
+          std::isfinite(rvals[j])) {
+        buf[cnt++] = {static_cast<sampling::TokenId>(rids[j]), rvals[j]};
+      }
+    }
+    if (cnt == 0)
+      return false;
+    std::sort(buf, buf + cnt,
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    row_ids_[r].resize(cnt);
+    row_vals_[r].resize(cnt);
+    for (std::size_t j = 0; j < cnt; ++j) {
+      row_ids_[r][j] = buf[j].first;
+      row_vals_[r][j] = buf[j].second;
+    }
+    row_exact_topk_[r] = kk;
+    row_compact_valid_[r] = true;
+  }
   return true;
 }
 
@@ -299,17 +390,28 @@ sampling::SamplingDistribution NemoChonkTargetExecutor::BuildRowDistribution(
         std::vector<sampling::Probability>{{*forced, 1.0}});
   }
   const std::size_t gr = static_cast<std::size_t>(last_row0_) + local_row;
+  const auto& c = sampler.config();
   if (shared_->HasCompactRow(gr) && !sampler.NeedsConstraintMask() &&
-      !sampler.config().penalties_enabled()) {
+      !c.penalties_enabled()) {
     const auto ids = shared_->CompactRowIds(gr);
     const auto vals = shared_->CompactRowVals(gr);
-    const auto compact = sampler.Distribution(vals, ids);
-    std::vector<sampling::Probability> mapped;
-    mapped.reserve(compact.entries().size());
-    for (const auto& entry : compact.entries())
-      mapped.push_back({ids[entry.token], entry.value});
-    return sampling::SamplingDistribution(std::move(mapped));
+    const bool exact_topk =
+        c.top_k > 0 &&
+        shared_->CompactRowExactTopK(gr) >= static_cast<int>(c.top_k);
+    if (exact_topk ||
+        strigid::ProveCompactSampledRowExact(
+            vals, shared_->CompactRowUpperCut(gr), vocab, c.temperature,
+            c.top_k, c.top_p, c.min_p, c.min_keep)) {
+      const auto compact = sampler.Distribution(vals, ids);
+      std::vector<sampling::Probability> mapped;
+      mapped.reserve(compact.entries().size());
+      for (const auto& entry : compact.entries())
+        mapped.push_back({ids[entry.token], entry.value});
+      return sampling::SamplingDistribution(std::move(mapped));
+    }
   }
+  if (pending_ && pending_->screened)
+    shared_->EnsureRowUnscreened(gr);
   const auto full = CopyVerificationLogits(local_row).first(vocab);
   return sampler.Distribution(full);
 }
@@ -326,6 +428,8 @@ sampling::TokenId NemoChonkTargetExecutor::SampleVerificationLogits(
   const std::size_t gr = static_cast<std::size_t>(last_row0_) + row;
   if (!shared_->HasCompactRow(gr) || sampler.NeedsConstraintMask() ||
       sampler.config().penalties_enabled()) {
+    if (pending_ && pending_->screened)
+      shared_->EnsureRowUnscreened(gr);
     const auto full = CopyVerificationLogits(row).first(VocabularySize());
     return sampler.Sample(full);
   }
@@ -372,7 +476,9 @@ NemoChonkTargetExecutor::ForwardVerificationChunk(
   const std::optional<float> screen =
       sampled_screen_.has_value()
           ? sampled_screen_
-          : (capture_logits ? std::nullopt : std::optional<float>(0.0F));
+          : ((capture_logits || sampled_top_k_.has_value())
+                 ? std::nullopt
+                 : std::optional<float>(0.0F));
   shared_->ClearScreenedSurvivors();
   e.Verify(session(), ids, shared_->verify_logits(), screen);
   pending_ = Pending{.pos0 = start_pos,
@@ -384,8 +490,11 @@ NemoChonkTargetExecutor::ForwardVerificationChunk(
   last_row0_ = 0;
   speculative::VerificationChunkResult result;
   const std::size_t vocab = VocabularySize();
-  if (sampled_screen_.has_value() && !capture_logits &&
-      shared_->CaptureScreenedSurvivors(rows, vocab)) {
+  if (!capture_logits &&
+      ((sampled_screen_.has_value() &&
+        shared_->CaptureScreenedSurvivors(rows, vocab, *sampled_screen_)) ||
+       (!sampled_screen_.has_value() && sampled_top_k_.has_value() &&
+        shared_->CaptureExactTopK(rows, vocab, *sampled_top_k_)))) {
     result.predictions.resize(rows);
     for (std::size_t r = 0; r < rows; ++r)
       result.predictions[r] = shared_->CompactRowArgmax(r);
@@ -453,12 +562,18 @@ NemoChonkTargetExecutor::ForwardVerificationBatch(
   // rows stay exact for its own).
   std::optional<float> screen = 0.0F;
   bool any_sampled_screen = false;
-  for (std::size_t i = 0; i < items.size() && screen; ++i) {
+  int max_sampled_top_k = 0;
+  for (std::size_t i = 0; i < items.size(); ++i) {
     if (items[i].capture_logits) {
       screen = std::nullopt;
     } else if (executors[i]->sampled_screen_.has_value()) {
       any_sampled_screen = true;
-      screen = std::min(*screen, *executors[i]->sampled_screen_);
+      if (screen.has_value())
+        screen = std::min(*screen, *executors[i]->sampled_screen_);
+    } else if (executors[i]->sampled_top_k_.has_value()) {
+      screen = std::nullopt;
+      max_sampled_top_k =
+          std::max(max_sampled_top_k, *executors[i]->sampled_top_k_);
     }
   }
   shared_->ClearScreenedSurvivors();
@@ -496,9 +611,12 @@ NemoChonkTargetExecutor::ForwardVerificationBatch(
       any_capture_logits = any_capture_logits || item.capture_logits;
     const std::size_t shared_vocab = executors.front()->VocabularySize();
     const bool fast_compact =
-        screen.has_value() && any_sampled_screen && !any_capture_logits &&
-        rows <= static_cast<std::size_t>(hipk::kMaxScreenRows) &&
-        shared_->CaptureScreenedSurvivors(rows, shared_vocab);
+        !any_capture_logits &&
+        ((screen.has_value() && any_sampled_screen &&
+          rows <= static_cast<std::size_t>(hipk::kMaxScreenRows) &&
+          shared_->CaptureScreenedSurvivors(rows, shared_vocab, *screen)) ||
+         (!screen.has_value() && max_sampled_top_k > 0 &&
+          shared_->CaptureExactTopK(rows, shared_vocab, max_sampled_top_k)));
     std::int32_t all_ids[Engine::kMaxBatchRows]{};
     float all_values[Engine::kMaxBatchRows]{};
     const float* pinned_host = nullptr;
@@ -623,12 +741,16 @@ NemoChonkTargetExecutor::TryVerifyGreedyTree(
   auto& e = shared_->engine();
   Session& s = session();
   const std::size_t pos0 = s.position();
-  if (budget < 4 || pos0 == 0 || s.mtp_rows() + 1 != pos0 ||
-      pos0 + 4 > e.max_context())
+  if (budget < 3 || pos0 == 0 || s.mtp_rows() + 1 != pos0)
+    return std::nullopt;
+  const std::size_t max_rows = std::min<std::size_t>(
+      {static_cast<std::size_t>(Engine::kMaxVerifyRows),
+       static_cast<std::size_t>(budget) + 1, e.max_context() - pos0});
+  if (max_rows < 4)
     return std::nullopt;
   if (sampler != nullptr && sampler->ForcedToken().has_value())
     return std::nullopt;
-  // Defer to the wider lookup=7 chain when zero-copy hash/ngram lookup matches.
+  // Defer to zero-GPU-cost lookup=7 linear chain when root lookup matches.
   if (lookup_) {
     const auto hist = s.history();
     if (hist.size() == pos0 &&
@@ -638,99 +760,148 @@ NemoChonkTargetExecutor::TryVerifyGreedyTree(
       return std::nullopt;
     }
   }
-  const auto top2_probs = [](const float* lg, int k, float& p1, float& p2) {
-    float mx = lg[0];
-    for (int i = 1; i < k; ++i)
-      mx = std::max(mx, lg[i]);
-    double sum = 0.0;
-    for (int i = 0; i < k; ++i)
-      sum += std::exp(static_cast<double>(lg[i] - mx));
-    p1 = static_cast<float>(std::exp(static_cast<double>(lg[0] - mx)) / sum);
-    p2 = static_cast<float>(std::exp(static_cast<double>(lg[1] - mx)) / sum);
-  };
-  // Settle any pending verifications and announce `[pos0, pos0 + 4)` writes
-  // before MTP tree drafting touches `decode_scratch_` or session MTP pages.
-  BeginPass(static_cast<std::uint32_t>(pos0), 4);
+
+  // Settle any pending verifications and reserve up to `max_rows` (<= 8) rows
+  // before device-chained MTP tree drafting touches `decode_scratch_`.
+  BeginPass(static_cast<std::uint32_t>(pos0), max_rows);
   const std::size_t prev_mtp_rows = s.mtp_rows();
   const auto cur = static_cast<std::int32_t>(current_token);
-  std::int32_t ids0[8], ids1[8];
-  float lg0[8], lg1[8];
-  int mode = 0;
-  std::int32_t rows[4] = {cur, 0, 0, 0};
+  const std::size_t vocab = VocabularySize();
+  const auto is_stop_tok = [&](std::int32_t tok) {
+    return IsStopToken(static_cast<sampling::TokenId>(tok));
+  };
+  const auto valid_tok = [&](std::int32_t tok) {
+    return tok >= 0 && static_cast<std::size_t>(tok) < vocab &&
+           !is_stop_tok(tok);
+  };
+  std::int32_t ids0[8]{}, ids1a[8]{}, ids2[4]{};
+  float lg0[8]{}, lg1a[8]{}, lg2[4]{};
+  int k2 = 0;
+  strigid::HybridTreePlan plan;
   try {
-    e.MtpDraftTree2(s, cur, 8, ids0, lg0, ids1, lg1);
-    float p1_0 = 0.0f, p2_0 = 0.0f;
-    top2_probs(lg0, 8, p1_0, p2_0);
-    float p1_1 = 0.0f, p2_1 = 0.0f;
-    top2_probs(lg1, 8, p1_1, p2_1);
-    const float ev1 = p2_0;
-    const float ev2 = p1_0 * p2_1;
-    const float ev0 = p1_0 * p1_1 * 0.45f;
-    if (ev1 >= ev2 && ev1 >= ev0)
-      mode = 1;
-    else if (ev2 >= ev0)
-      mode = 2;
-    std::int32_t row3 = 0;
-    if (mode == 0)
-      row3 = e.MtpDraftGreedy(s, ids1[0], 2).token;
-    else if (mode == 1)
-      row3 = ids0[1];
-    else
-      row3 = ids1[1];
-    rows[1] = ids0[0];
-    rows[2] = ids1[0];
-    rows[3] = row3;
-    e.Verify(s, rows, shared_->verify_logits(), 0.0F, mode);
+    // Run 2-step M=1 device-chained MTP drafting first (avoiding M=2 MTP MoE
+    // expert bloat on the >90% of steps where d0 is unimodal).
+    e.MtpDraftTree2(s, cur, 8, ids0, lg0, ids1a, lg1a);
+
+    float p0[3]{}, p1a[3]{};
+    strigid::TopProbsFromLogits(lg0, 8, p0, 3);
+    strigid::TopProbsFromLogits(lg1a, 8, p1a, 3);
+    const bool d0_ok = valid_tok(ids0[0]);
+    const bool d1_ok = d0_ok && valid_tok(ids1a[0]);
+    const float spine_p1 = d1_ok ? (p0[0] * p1a[0]) : 0.0F;
+    const float ev0 = d1_ok ? (spine_p1 * 0.45F) : -1.0F;
+    const float ev1 = p0[1];
+    const float ev2 = d0_ok ? (p0[0] * p1a[1]) : -1.0F;
+
+    std::vector<std::int32_t> tail;
+    bool tail_from_session = false;
+    bool tail_from_d1 = false;
+    // Stay inside lean 4-row `GemvQ8<4>` / `MoeGroup<4>` unless an active
+    // session exact-match continuation yields >= 2 extra tokens (`rows >= 6`)
+    // that amortize the `GemvQ8<4> -> GemvQ8<8>` + MXFP4 MoE bandwidth step.
+    int tree_row_cap = 4;
+
+    if (d1_ok && ev0 > ev1 && ev0 > ev2) {
+      const auto hist = lookup_ ? s.history() : std::span<const std::int32_t>{};
+      const bool hist_ok = lookup_ && hist.size() == pos0;
+      if (hist_ok) {
+        const std::int32_t spine2[2] = {ids0[0], ids1a[0]};
+        tail = lookup_->DraftTail(
+            hist, cur, std::span<const std::int32_t>(spine2, 2), max_rows - 3,
+            /*sampled=*/false, /*session_only=*/true);
+      }
+      if (!tail.empty()) {
+        // Active-session exact 4-gram hit on `[hist..., cur, d0, d1]`: skip
+        // the Step-2 MTP GPU pass completely!
+        tail_from_d1 = true;
+        tail_from_session = true;
+        if (tail.size() >= 3 && max_rows >= 6 && spine_p1 >= 0.50F) {
+          tree_row_cap = static_cast<int>(max_rows);
+        } else {
+          tail.resize(1);  // Fill seat 3 inside GemvQ8<4> at zero GPU draft cost
+        }
+      } else {
+        e.MtpDraftTop(s, ids1a[0], 2, 4, ids2, lg2);
+        k2 = 4;
+        if (hist_ok && max_rows >= 6 && spine_p1 >= 0.50F &&
+            valid_tok(ids2[0])) {
+          const std::int32_t spine3[3] = {ids0[0], ids1a[0], ids2[0]};
+          tail = lookup_->DraftTail(
+              hist, cur, std::span<const std::int32_t>(spine3, 3), max_rows - 4,
+              /*sampled=*/false, /*session_only=*/true);
+          if (tail.size() >= 2) {
+            tail_from_session = true;
+            tree_row_cap = static_cast<int>(max_rows);
+          } else {
+            tail.clear();
+          }
+        }
+      }
+    }
+
+    strigid::HybridDraftInputs in;
+    in.root_token = cur;
+    in.max_rows = tree_row_cap;
+    in.vocab_size = vocab;
+    in.ids0 = ids0;
+    in.lg0 = lg0;
+    in.k0 = 8;
+    in.ids1a = ids1a;
+    in.lg1a = lg1a;
+    in.k1a = 8;
+    in.ids2 = k2 > 0 ? ids2 : nullptr;
+    in.lg2 = k2 > 0 ? lg2 : nullptr;
+    in.k2 = k2;
+    in.lookup_tail = tail;
+    in.tail_from_session = tail_from_session;
+    in.tail_from_d1 = tail_from_d1;
+    plan = strigid::BuildHybridGreedyTree(in, is_stop_tok);
+
+    e.Verify(s,
+             std::span<const std::int32_t>(plan.tokens.data(),
+                                           static_cast<std::size_t>(plan.rows)),
+             shared_->verify_logits(), 0.0F, plan.topo);
   } catch (...) {
     s.set_mtp_rows(prev_mtp_rows);
     throw;
   }
-  const auto best = Predictions(shared_->verify_logits(), 4);
+
+  const auto best = Predictions(shared_->verify_logits(), plan.rows);
   speculative::SpeculativeVerifier::StepResult result;
-  result.draft_count = mode == 0 ? 3 : 2;
+  result.draft_count = static_cast<std::uint32_t>(plan.rows - 1);
   result.physical_width = 1;
   std::optional<sampling::SamplerState> probe;
   if (sampler != nullptr && sampler->config().reasoning_budget != nullptr)
     probe.emplace(*sampler);
-  int accept_row = 0;
   const auto can_emit_argmax = [&](std::size_t row) {
     return !probe || probe->CanSelectArgmax(best[row]);
   };
-  const auto match = [&](std::size_t row, std::int32_t tok) {
-    return can_emit_argmax(row) &&
-           best[row] == static_cast<sampling::TokenId>(tok) &&
-           !IsStopToken(best[row]);
-  };
-  const auto accept_token = [&](sampling::TokenId tok, int next_row) {
-    result.emitted_tokens.push_back(tok);
-    if (probe)
-      probe->Accept(tok);
-    accept_row = next_row;
-  };
-  if (match(0, rows[1])) {
-    accept_token(best[0], 1);
-    if (match(1, rows[2])) {
-      accept_token(best[1], 2);
-      if (mode == 0 && match(2, rows[3])) {
-        accept_token(best[2], 3);
-      }
-    } else if (mode == 2 && match(1, rows[3])) {
-      accept_token(best[1], 3);
-    }
-  } else if (mode == 1 && match(0, rows[3])) {
-    accept_token(best[0], 3);
-  }
+  const auto accepted_rows = strigid::WalkAcceptedGreedyTree(
+      plan, [&](int parent_row, int /*child_row*/, std::int32_t child_tok) {
+        const auto pr = static_cast<std::size_t>(parent_row);
+        if (!can_emit_argmax(pr) ||
+            best[pr] != static_cast<sampling::TokenId>(child_tok) ||
+            IsStopToken(best[pr]))
+          return false;
+        result.emitted_tokens.push_back(best[pr]);
+        if (probe)
+          probe->Accept(best[pr]);
+        return true;
+      });
+
   result.accepted_count = result.emitted_tokens.size();
-  sampling::TokenId final_tok = best[static_cast<std::size_t>(accept_row)];
+  const int frontier_row = accepted_rows.back();
+  sampling::TokenId final_tok =
+      best[static_cast<std::size_t>(frontier_row)];
   if (probe) {
     if (const auto forced = probe->ForcedToken())
       final_tok = *forced;
   }
   result.emitted_tokens.push_back(final_tok);
-  e.AcceptTree(s, accept_row);
+  e.AcceptTree(s, accepted_rows);
   e.SetFrontierLogits(s,
                       shared_->verify_logits() +
-                          static_cast<std::size_t>(accept_row) * kVocabRow,
+                          static_cast<std::size_t>(frontier_row) * kVocabRow,
                       true);
   slot_->has_logits = true;
   Hip(hipStreamSynchronize(e.stream()), "tree accept");
@@ -912,8 +1083,7 @@ std::vector<speculative::DraftProposal> NemoChonkMtpDraftBackend::ProposeBatch(
       std::size_t step_map[Engine::kMaxDraftBatch]{};
       std::size_t m = 0;
       for (std::size_t k = 0; k < gn; ++k) {
-        const int gpu_depth =
-            std::min(group[k].depth, group[k].sampled ? 1 : 2);
+        const int gpu_depth = std::min(group[k].depth, 2);
         if (!group[k].active || d >= gpu_depth)
           continue;
         step_reqs[m] = {

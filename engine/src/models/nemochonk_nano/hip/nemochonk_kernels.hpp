@@ -16,7 +16,11 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "src/models/nemochonk_nano/strigid_speculative_tree.hpp"
+
 namespace gufo::models::nemochonk::hipk {
+
+using TreeTopo = strigid::StrigidTreeTopo;
 
 struct Q8Matrix {
   const std::int8_t* qs{nullptr};
@@ -169,6 +173,28 @@ void HcWrite2Read(hipStream_t s, float* streams, int rows, const float* mix0,
 void RmsNorm(hipStream_t s, const float* x, int ldx, const float* w, float* out,
              int ldo, int dim, int rows, float eps, bool out_f16 = false);
 
+/// Two independent `dim`-wide RmsNorms over `rows` rows in one launch, with
+/// identical per-row arithmetic to two separate `RmsNorm` calls.
+void RmsNormPair(hipStream_t s, const float* x0, int ldx0, const float* w0,
+                 float* out0, int ldo0, const float* x1, int ldx1,
+                 const float* w1, float* out1, int ldo1, int dim, int rows,
+                 float eps);
+
+/// Fused `mres = mx + upd` (over `rows * ld_res` floats),
+/// `xf = RmsNorm(mres, ffn_w)`, and `xs = RmsNorm(mx, pre_exp_w)` over `dim`
+/// columns (`dim <= ld_res`) in one launch.
+void AddRmsNormDual(hipStream_t s, const float* mx, const float* upd,
+                    float* mres, int ld_res, const float* ffn_w, float* xf,
+                    const float* pre_exp_w, float* xs, int ldo, int dim,
+                    int rows, float eps);
+
+/// Fused `mres = mres + upd` (over `rows * ld_res` floats) and optional
+/// `out = RmsNorm(mres, norm_w)` (all `rows` rows when `all_rows`, else only
+/// row `rows - 1`).
+void AddRmsNorm(hipStream_t s, float* mres, const float* upd, int ld_res,
+                const float* norm_w, float* out, int ldo, int dim, int rows,
+                float eps, bool all_rows = false);
+
 /// LayerNorm with weight and bias over rows of `dim`.
 void LayerNorm(hipStream_t s, const float* x, int ldx, const float* w,
                const float* b, float* out, int ldo, int dim, int rows,
@@ -183,7 +209,7 @@ void LayerNorm(hipStream_t s, const float* x, int ldx, const float* w,
 /// channels (verification rollback).
 void GdpConv(hipStream_t s, const float* x, int ldx, float* hist,
              const float* w, float* out, int channels, int rows,
-             float* snap = nullptr, int tree_mode = 0);
+             float* snap = nullptr, TreeTopo topo = {});
 
 /// Per-row captures of a prompt pass (in-pass checkpoints): after row
 /// rows[i] (pass-relative, ascending), the value goes to dst[i].
@@ -216,7 +242,7 @@ void GdpPrep(hipStream_t s, const float* proj, int ld_proj, int alpha_off,
 void GdpRecur(hipStream_t s, float* state, const float* conv_out,
               const float* beta, const float* g, float* out, int rows,
               float* snap = nullptr, int ldo = 1536,
-              const RowCaptures* cap = nullptr, int tree_mode = 0);
+              const RowCaptures* cap = nullptr, TreeTopo topo = {});
 
 /// Fused GdpPrep + GdpRecur for decode, verify, tree-verify, and batched decode
 /// (when `cap == nullptr`): computes per-head `beta` and `g` directly from
@@ -226,7 +252,7 @@ void GdpRecur(hipStream_t s, float* state, const float* conv_out,
 void GdpRecurFused(hipStream_t s, float* state, const float* conv_out,
                    const float* proj, int ld_proj, int alpha_off, int beta_off,
                    const float* a, const float* dt_bias, float* out, int rows,
-                   float* snap = nullptr, int ldo = 1536, int tree_mode = 0);
+                   float* snap = nullptr, int ldo = 1536, TreeTopo topo = {});
 
 /// out = a + b over n floats.
 void Add(hipStream_t s, const float* a, const float* b, float* out,
@@ -248,12 +274,21 @@ void StoreF16Rows(hipStream_t s, const float* x, int ldx, __half* cache,
 void StoreFp8E4m3Rows(hipStream_t s, const float* x, int ldx,
                       std::uint8_t* cache, int dim, int pos0, int rows);
 
+/// Fused StoreF16Rows(K, 256) + StoreF16Rows(V, 256) + LayerNorm(IdxK, 128) +
+/// StoreFp8E4m3Rows(Idx, 128) in one launch, eliminating 3 launches and the
+/// intermediate `sc.idxk` DRAM round-trip per MQA block with identical bytes.
+void StoreMqaKvIdx(hipStream_t s, const float* proj, int ld_proj, int k_off,
+                   int v_off, int idx_off, const float* ln_w,
+                   const float* ln_b, float ln_eps, __half* k_cache,
+                   __half* v_cache, std::uint8_t* idx_cache, int pos0,
+                   int rows);
+
 /// Indexer scores: score[t][j] = sum_h (w[t][h] * w_scale) relu(q[t][h] .
 /// key[j]) for j <= pos0 + t (causal), -inf after. q [rows][4][128], w
 /// [rows][4], keys FP8 E4M3 [n_kv][128]. score row stride ld.
 void IndexerScores(hipStream_t s, const float* q, const float* w, float w_scale,
                    const std::uint8_t* keys, int n_kv, int pos0, int rows,
-                   float* score, int ld, int tree_mode = 0);
+                   float* score, int ld, TreeTopo topo = {});
 
 /// IndexerScores on the matrix cores, for prompt passes: keys are unpacked from
 /// FP8 E4M3 to exact F16 in registers. A score does not depend on `rows`.
@@ -290,7 +325,7 @@ bool IndexerTopKDecodeFiltered(hipStream_t s, const float* q, const float* w,
                                int n_kv, int pos0, int rows, int k,
                                float* scratch, std::size_t scratch_floats,
                                std::int32_t* sel, std::int32_t* count,
-                               int tree_mode = 0);
+                               TreeTopo topo = {});
 
 /// MQA attention of `rows` query tokens at positions pos0 + t over the F16
 /// cache (one KV head, 16 query heads of 256, scale 1/16). With `sel`
@@ -300,7 +335,7 @@ void Attention(hipStream_t s, const float* q, int ldq, const __half* k_cache,
                const __half* v_cache, int pos0, int rows,
                const std::int32_t* sel, const std::int32_t* count, int sel_ld,
                float* out, int ldo = 4096, float* scratch = nullptr,
-               int tree_mode = 0);
+               TreeTopo topo = {});
 
 /// Router: p = sigmoid(logits); the top 10 of p + bias (ties: lower id);
 /// weights = p / max(sum p, 6.1035e-5) * scale. ids/weights [rows][10].
@@ -336,6 +371,12 @@ void ArgmaxRows(hipStream_t s, const float* x, int ld, int n, int rows,
 /// rest are -inf at index 0x7FFFFFFF. One block, radix select.
 void TopRow(hipStream_t s, const float* x, int n, int k, std::int32_t* ids,
             float* vals);
+
+/// Batched `TopRow` across `rows` rows of stride `ld` (`k <= 64`).
+/// If any element in row `r` (`0..n-1`) is non-finite (`NaN` or `+/-inf`),
+/// writes `NAN` to `vals[r * k]` so callers detect `NonfiniteLogits`.
+void TopRows(hipStream_t s, const float* x, int ld, int n, int rows, int k,
+             std::int32_t* ids, float* vals);
 
 /// Repacks raw Q8_0 blocks (34 bytes: F16 scale, 32 int8) into a Q8Matrix's
 /// arrays (lossless).

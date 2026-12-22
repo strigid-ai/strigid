@@ -444,7 +444,7 @@ struct Engine::Scratch {
   int captures{0};
   int capture_rows[kMaxPassCheckpoints]{};
   bool hc_read_ready{false};  // the previous block made this block's reads
-  int tree_mode{0};  // 0: linear, 1: [a,d0,d1,d0_alt], 2: [a,d0,d1,d1_alt]
+  hipk::TreeTopo tree_topo{};  // <= 8-row speculative tree topology
   // Prompt passes run the matrix-core kernels (nemochonk_prefill.hip) for
   // every row count, decode and verification the GEMVs.
   bool prefill{false};
@@ -1104,7 +1104,6 @@ void Engine::MmRead(Scratch& sc, const hipk::Q8Matrix& w, const float* x,
 void Engine::MqaStoreKv(const DeviceBlock& b, Session::Mqa& m, Scratch& sc,
                         int rows, std::size_t pos0, const float* xa,
                         bool with_q) {
-  using C = Config;
   const hipStream_t st = stream_;
   if (with_q) {
     Mm(sc, b.mqa_proj, xa, kLdE, sc.proj, Fused::kMqaRows, rows,
@@ -1120,14 +1119,9 @@ void Engine::MqaStoreKv(const DeviceBlock& b, Session::Mqa& m, Scratch& sc,
        hipk::Epilogue::kStore);
   }
   const int p0 = static_cast<int>(pos0);
-  hipk::StoreF16Rows(st, sc.proj + Fused::kMqaK, Fused::kMqaRows, m.k,
-                     C::kHeadDim, p0, rows);
-  hipk::StoreF16Rows(st, sc.proj + Fused::kMqaV, Fused::kMqaRows, m.v,
-                     C::kHeadDim, p0, rows);
-  hipk::LayerNorm(st, sc.proj + Fused::kMqaIdxK, Fused::kMqaRows, b.idx_k_norm,
-                  b.idx_k_norm_b, sc.idxk, C::kIdxDim, C::kIdxDim, rows,
-                  config_.ln_eps);
-  hipk::StoreFp8E4m3Rows(st, sc.idxk, C::kIdxDim, m.idx, C::kIdxDim, p0, rows);
+  hipk::StoreMqaKvIdx(st, sc.proj, Fused::kMqaRows, Fused::kMqaK, Fused::kMqaV,
+                      Fused::kMqaIdxK, b.idx_k_norm, b.idx_k_norm_b,
+                      config_.ln_eps, m.k, m.v, m.idx, p0, rows);
 }
 
 void Engine::MqaMixer(const DeviceBlock& b, Session::Mqa& m, Scratch& sc,
@@ -1162,7 +1156,7 @@ void Engine::MqaMixer(const DeviceBlock& b, Session::Mqa& m, Scratch& sc,
         else
           hipk::IndexerScores(st, iq, sc.iw + r0 * C::kIdxHeads, w_scale, m.idx,
                               kv, p0 + r0, nr, sc.score, static_cast<int>(ld),
-                              sc.tree_mode);
+                              sc.tree_topo);
         const std::size_t used =
             (static_cast<std::size_t>(nr) * ld + 3u) & ~std::size_t{3};
         const std::size_t need =
@@ -1194,7 +1188,7 @@ void Engine::MqaMixer(const DeviceBlock& b, Session::Mqa& m, Scratch& sc,
                hipk::IndexerTopKDecodeFiltered(
                    st, sc.iq, sc.iw, w_scale, m.idx, static_cast<int>(n_kv), p0,
                    rows, C::kIdxTopK, sc.score, sc.score_floats, sc.sel,
-                   sc.count, sc.tree_mode)) {
+                   sc.count, sc.tree_topo)) {
     } else {
       run_dense(0, rows);
     }
@@ -1207,7 +1201,7 @@ void Engine::MqaMixer(const DeviceBlock& b, Session::Mqa& m, Scratch& sc,
   else
     hipk::Attention(st, sc.proj, Fused::kMqaRows, m.k, m.v, p0, rows,
                     sparse ? sc.sel : nullptr, sparse ? sc.count : nullptr,
-                    C::kIdxTopK, sc.o, kLdQ, sc.score, sc.tree_mode);
+                    C::kIdxTopK, sc.o, kLdQ, sc.score, sc.tree_topo);
   Mm(sc, b.mqa_out, sc.o, kLdQ, sc.upd, kLdU, rows, hipk::Epilogue::kStore);
 }
 
@@ -1221,21 +1215,15 @@ void Engine::BatchMixer(const DeviceBlock& b, int il, Scratch& sc, int rows) {
   };
   Mm(sc, b.mqa_proj, sc.xa, kLdE, sc.proj, Fused::kMqaRows, rows,
      hipk::Epilogue::kStore);
-  hipk::LayerNorm(st, sc.proj + Fused::kMqaIdxK, Fused::kMqaRows, b.idx_k_norm,
-                  b.idx_k_norm_b, sc.idxk, C::kIdxDim, C::kIdxDim, rows,
-                  config_.ln_eps);
   bool any_sparse = false;
   for (int l = 0; l < sc.nlanes; ++l) {
     const Lane& L = sc.lanes[l];
     Session::Mqa& m = L.s->mqa[il];
     const int p = static_cast<int>(L.pos0);
     const float* pr = row(sc.proj, L.row0, Fused::kMqaRows);
-    hipk::StoreF16Rows(st, pr + Fused::kMqaK, Fused::kMqaRows, m.k, C::kHeadDim,
-                       p, L.rows);
-    hipk::StoreF16Rows(st, pr + Fused::kMqaV, Fused::kMqaRows, m.v, C::kHeadDim,
-                       p, L.rows);
-    hipk::StoreFp8E4m3Rows(st, row(sc.idxk, L.row0, C::kIdxDim), C::kIdxDim,
-                           m.idx, C::kIdxDim, p, L.rows);
+    hipk::StoreMqaKvIdx(st, pr, Fused::kMqaRows, Fused::kMqaK, Fused::kMqaV,
+                        Fused::kMqaIdxK, b.idx_k_norm, b.idx_k_norm_b,
+                        config_.ln_eps, m.k, m.v, m.idx, p, L.rows);
     any_sparse =
         any_sparse || L.pos0 + static_cast<std::size_t>(L.rows) > C::kIdxTopK;
   }
@@ -1441,7 +1429,7 @@ void Engine::Block(Session& s, Scratch& sc, int il, int rows,
                     snap != nullptr
                         ? snap + (kMaxVerifyRows - 1) * kGdpStateFloats
                         : nullptr,
-                    sc.tree_mode);
+                    sc.tree_topo);
     }
     for (int k = 0; k < sc.captures; ++k)
       cap.dst[k] = cp_state_ + (k * gdp + ord) * kGdpStateFloats;
@@ -1450,7 +1438,7 @@ void Engine::Block(Session& s, Scratch& sc, int il, int rows,
                     Fused::kGdpBeta, b.gdp_a, b.gdp_dt_bias, sc.beta, sc.g,
                     rows);
       hipk::GdpRecur(st, g.state, sc.conv, sc.beta, sc.g, sc.o, rows, snap,
-                     kLdGdp, &cap, sc.tree_mode);
+                     kLdGdp, &cap, sc.tree_topo);
     } else if (sc.lanes != nullptr) {
       for (int l = 0; l < sc.nlanes; ++l) {
         const Lane& L = sc.lanes[l];
@@ -1459,13 +1447,13 @@ void Engine::Block(Session& s, Scratch& sc, int il, int rows,
             st, L.s->gdp[il].state, sc.conv + t * C::kGdpChannels,
             sc.proj + t * Fused::kGdpRows, Fused::kGdpRows, Fused::kGdpAlpha,
             Fused::kGdpBeta, b.gdp_a, b.gdp_dt_bias, sc.o + t * kLdGdp, L.rows,
-            LaneSnap(L, il), kLdGdp, 0);
+            LaneSnap(L, il), kLdGdp, {});
       }
     } else {
       hipk::GdpRecurFused(st, g.state, sc.conv, sc.proj, Fused::kGdpRows,
                           Fused::kGdpAlpha, Fused::kGdpBeta, b.gdp_a,
                           b.gdp_dt_bias, sc.o, rows, snap, kLdGdp,
-                          sc.tree_mode);
+                          sc.tree_topo);
     }
     // In prompt passes the gated norm goes to xf as F16 (xf is free until
     // the FFN read): only gdp_out reads it, which rounds it to F16 anyway.
@@ -1526,7 +1514,7 @@ void Engine::Block(Session& s, Scratch& sc, int il, int rows,
 
 void Engine::MtpRows(Session& s, Scratch& sc, const std::int32_t* tokens,
                      const float* h, int rows, std::size_t mpos0,
-                     float* hidden_out, bool kv_only) {
+                     float* hidden_out, bool kv_only, bool all_hidden) {
   using C = Config;
   if (rows <= 0)
     return;
@@ -1537,14 +1525,11 @@ void Engine::MtpRows(Session& s, Scratch& sc, const std::int32_t* tokens,
   // x = eh_proj [enorm(embed) | hnorm(h)]; MTP row p embeds token p + 1.
   hipk::EmbedQ8(st, token_embd_, tokens, rows, sc.xf, 1);
   ApplyInputRows(s, sc.xf, 1, mpos0 + 1, rows);
-  hipk::RmsNorm(st, sc.xf, C::kEmbd, mtp_enorm_, sc.hid, kLdHid, C::kEmbd, rows,
-                eps);
-  hipk::RmsNorm(st, h, C::kEmbd, mtp_hnorm_, sc.hid + C::kEmbd, kLdHid,
-                C::kEmbd, rows, eps);
+  hipk::RmsNormPair(st, sc.xf, C::kEmbd, mtp_enorm_, sc.hid, kLdHid, h,
+                    C::kEmbd, mtp_hnorm_, sc.hid + C::kEmbd, kLdHid, C::kEmbd,
+                    rows, eps);
   Mm(sc, mtp_eh_proj_, sc.hid, kLdHid, sc.mx, kLdU, rows,
      hipk::Epilogue::kStore);
-  // Whole padded rows: the pad columns are added too and never read.
-  const std::size_t n = static_cast<std::size_t>(rows) * kLdU;
   hipk::RmsNorm(st, sc.mx, kLdU, b.attn_norm, sc.xa, kLdE, C::kEmbd, rows, eps);
   if (kv_only) {
     // Rows nobody reads the output of: only their context rows matter.
@@ -1552,18 +1537,11 @@ void Engine::MtpRows(Session& s, Scratch& sc, const std::int32_t* tokens,
     return;
   }
   MqaMixer(b, s.mtp, sc, rows, mpos0, sc.xa);
-  hipk::Add(st, sc.mx, sc.upd, sc.mres, n);
-  hipk::RmsNorm(st, sc.mres, kLdU, b.ffn_norm, sc.xf, kLdE, C::kEmbd, rows,
-                eps);
-  hipk::RmsNorm(st, sc.mx, kLdU, b.pre_exp_norm, sc.xs, kLdE, C::kEmbd, rows,
-                eps);
+  hipk::AddRmsNormDual(st, sc.mx, sc.upd, sc.mres, kLdU, b.ffn_norm, sc.xf,
+                       b.pre_exp_norm, sc.xs, kLdE, C::kEmbd, rows, eps);
   MoeFfn(b, sc, rows, sc.xf, false, sc.xs);
-  hipk::Add(st, sc.mres, sc.upd, sc.mres, n);
-  if (hidden_out == nullptr)
-    return;
-  const float* last = sc.mres + static_cast<std::size_t>(rows - 1) * kLdU;
-  hipk::RmsNorm(st, last, C::kEmbd, mtp_head_norm_, hidden_out, C::kEmbd,
-                C::kEmbd, 1, eps);
+  hipk::AddRmsNorm(st, sc.mres, sc.upd, kLdU, mtp_head_norm_, hidden_out,
+                   C::kEmbd, C::kEmbd, rows, eps, all_hidden);
 }
 
 void Engine::ApplyInputRows(const Session& s, float* dst, int copies,
@@ -2010,36 +1988,54 @@ void Engine::AbandonVerify() noexcept {
 
 void Engine::Verify(Session& s, std::span<const std::int32_t> tokens,
                     float* logits_out, std::optional<float> screen,
-                    int tree_mode) {
+                    hipk::TreeTopo tree_topo) {
   const int rows = static_cast<int>(tokens.size());
   if (rows < 1 || rows > kMaxVerifyRows)
     throw std::logic_error("nemochonk: verify rows out of range");
   if (!verify_lanes_.empty() || verify_session_ != nullptr)
     throw std::logic_error("nemochonk: Verify before the last Accept");
-  if (tree_mode < 0 || tree_mode > 2 || (tree_mode != 0 && rows != 4))
-    throw std::logic_error("nemochonk: invalid tree_mode");
+  if (tree_topo.linear == 0) {
+    for (int t = 1; t < rows; ++t) {
+      if (tree_topo.parent[t] >= static_cast<std::uint8_t>(t))
+        throw std::logic_error("nemochonk: invalid tree_topo parent");
+    }
+  }
   Scratch& sc = *decode_scratch_;
   verify_pos0_ = s.pos_;
   verify_rows_ = rows;
-  verify_tree_mode_ = tree_mode;
-  verify_row3_token_ = rows == 4 ? tokens[3] : 0;
+  verify_tree_topo_ = tree_topo;
+  verify_tokens_.fill(0);
+  for (int r = 0; r < rows; ++r)
+    verify_tokens_[static_cast<std::size_t>(r)] = tokens[static_cast<std::size_t>(r)];
   verify_session_ = &s;
   sc.snap = snap_ != nullptr;
   sc.screen = screen;
-  sc.tree_mode = tree_mode;
+  sc.tree_topo = tree_topo;
   try {
     Pass(s, sc, tokens.data(), rows, rows, logits_out, nullptr, false);
   } catch (...) {
     sc.snap = false;
     sc.screen.reset();
-    sc.tree_mode = 0;
-    verify_tree_mode_ = 0;
+    sc.tree_topo = {};
+    verify_tree_topo_ = {};
     verify_session_ = nullptr;
     throw;
   }
   sc.snap = false;
   sc.screen.reset();
-  sc.tree_mode = 0;
+  sc.tree_topo = {};
+}
+
+void Engine::UnscreenVerifyRow(int global_row, float* logits_base) {
+  if (global_row < 0 || global_row >= decode_scratch_->rows)
+    throw std::logic_error("nemochonk: verify row out of range");
+  hipk::GemvQ8(stream_, output_,
+               decode_scratch_->xh +
+                   static_cast<std::size_t>(global_row) * Config::kEmbd,
+               Config::kEmbd,
+               logits_base +
+                   static_cast<std::size_t>(global_row) * Config::kVocab,
+               Config::kVocab, 1, hipk::Epilogue::kStore);
 }
 
 void Engine::SetFrontierLogits(Session& s, const float* row, bool screened) {
@@ -2078,7 +2074,7 @@ void Engine::Accept(Session& s, int keep) {
   if (verify_session_ != &s || keep < 1 || keep > verify_rows_)
     throw std::logic_error("nemochonk: Accept without its Verify");
   verify_session_ = nullptr;
-  verify_tree_mode_ = 0;
+  verify_tree_topo_ = {};
   if (keep < verify_rows_)
     Rollback(s, snap_, keep);
   s.pos_ = verify_pos0_ + static_cast<std::size_t>(keep);
@@ -2088,62 +2084,97 @@ void Engine::Accept(Session& s, int keep) {
     MtpFollow(s, *decode_scratch_, verify_pos0_, keep);
 }
 
-void Engine::AcceptTree(Session& s, int accept_row) {
-  if (verify_session_ != &s || accept_row < 0 || accept_row >= verify_rows_)
+void Engine::AcceptTree(Session& s, std::span<const int> accepted_rows) {
+  if (verify_session_ != &s || accepted_rows.empty() ||
+      accepted_rows.size() > static_cast<std::size_t>(verify_rows_) ||
+      accepted_rows[0] != 0)
     throw std::logic_error("nemochonk: AcceptTree without its Verify");
-  const int mode = verify_tree_mode_;
-  if (mode == 0 || accept_row < 3) {
-    Accept(s, accept_row + 1);
+  for (std::size_t i = 1; i < accepted_rows.size(); ++i) {
+    if (accepted_rows[i] <= accepted_rows[i - 1] ||
+        accepted_rows[i] >= verify_rows_)
+      throw std::logic_error("nemochonk: invalid AcceptTree path");
+  }
+  const auto waves = strigid::PlanHazardFreeCompaction(accepted_rows);
+  if (waves.empty()) {
+    Accept(s, static_cast<int>(accepted_rows.size()));
     return;
   }
-  // Row 3 won (mode 1: [a, d0_alt], mode 2: [a, d0, d1_alt]).
-  // GDP state and conv history are already exact because row 3 ran last from
-  // snap[mode - 1]. Copy row 3's MQA K/V/idx into slot dst_slot and fix up
-  // sc.tokens / sc.xh_all for MtpFollow.
   using C = Config;
   verify_session_ = nullptr;
-  verify_tree_mode_ = 0;
-  const int dst_slot = mode == 1 ? 1 : 2;
-  const int keep = dst_slot + 1;
-  const std::size_t src_pos = verify_pos0_ + 3;
-  const std::size_t dst_pos = verify_pos0_ + static_cast<std::size_t>(dst_slot);
-  hipk::CopyList list;
-  for (std::size_t il = 0; il < blocks_.size(); ++il) {
-    if (blocks_[il].kind.mixer != Mixer::kMqa)
-      continue;
-    Session::Mqa& m = s.mqa[il];
-    list.src[list.n] =
-        reinterpret_cast<const float*>(m.k + src_pos * C::kHeadDim);
-    list.dst[list.n] = reinterpret_cast<float*>(m.k + dst_pos * C::kHeadDim);
-    list.floats[list.n++] = static_cast<unsigned>(C::kHeadDim / 2);
-    list.src[list.n] =
-        reinterpret_cast<const float*>(m.v + src_pos * C::kHeadDim);
-    list.dst[list.n] = reinterpret_cast<float*>(m.v + dst_pos * C::kHeadDim);
-    list.floats[list.n++] = static_cast<unsigned>(C::kHeadDim / 2);
-    list.src[list.n] =
-        reinterpret_cast<const float*>(m.idx + src_pos * C::kIdxDim);
-    list.dst[list.n] = reinterpret_cast<float*>(m.idx + dst_pos * C::kIdxDim);
-    list.floats[list.n++] =
-        static_cast<unsigned>(C::kIdxDim / sizeof(float));
-  }
+  verify_tree_topo_ = {};
+  const int keep = static_cast<int>(accepted_rows.size());
+  const int r_last = accepted_rows.back();
+  if (r_last < verify_rows_ - 1)
+    Rollback(s, snap_, r_last + 1);
+
   Scratch& sc = *decode_scratch_;
-  if (mtp_loaded_) {
-    // Move row 3's hidden (xh_all[4]) into xh_all[keep] for MtpFollow's h_last.
-    list.src[list.n] = sc.xh_all + std::size_t{4} * C::kEmbd;
-    list.dst[list.n] = sc.xh_all + static_cast<std::size_t>(keep) * C::kEmbd;
-    list.floats[list.n++] = static_cast<unsigned>(C::kEmbd);
+  for (const auto& wave : waves) {
+    hipk::CopyList list;
+    const auto flush = [&] {
+      if (list.n > 0) {
+        hipk::CopyRegions(stream_, list);
+        list.n = 0;
+      }
+    };
+    for (const strigid::SlotMove mv : wave) {
+      const std::size_t src_pos =
+          verify_pos0_ + static_cast<std::size_t>(mv.src);
+      const std::size_t dst_pos =
+          verify_pos0_ + static_cast<std::size_t>(mv.dst);
+      for (std::size_t il = 0; il < blocks_.size(); ++il) {
+        if (blocks_[il].kind.mixer != Mixer::kMqa)
+          continue;
+        if (list.n + 3 > hipk::CopyList::kMax)
+          flush();
+        Session::Mqa& m = s.mqa[il];
+        list.src[list.n] =
+            reinterpret_cast<const float*>(m.k + src_pos * C::kHeadDim);
+        list.dst[list.n] =
+            reinterpret_cast<float*>(m.k + dst_pos * C::kHeadDim);
+        list.floats[list.n++] = static_cast<unsigned>(C::kHeadDim / 2);
+        list.src[list.n] =
+            reinterpret_cast<const float*>(m.v + src_pos * C::kHeadDim);
+        list.dst[list.n] =
+            reinterpret_cast<float*>(m.v + dst_pos * C::kHeadDim);
+        list.floats[list.n++] = static_cast<unsigned>(C::kHeadDim / 2);
+        list.src[list.n] =
+            reinterpret_cast<const float*>(m.idx + src_pos * C::kIdxDim);
+        list.dst[list.n] =
+            reinterpret_cast<float*>(m.idx + dst_pos * C::kIdxDim);
+        list.floats[list.n++] =
+            static_cast<unsigned>(C::kIdxDim / sizeof(float));
+      }
+      if (mtp_loaded_) {
+        if (list.n + 1 > hipk::CopyList::kMax)
+          flush();
+        list.src[list.n] =
+            sc.xh_all + static_cast<std::size_t>(mv.src + 1) * C::kEmbd;
+        list.dst[list.n] =
+            sc.xh_all + static_cast<std::size_t>(mv.dst + 1) * C::kEmbd;
+        list.floats[list.n++] = static_cast<unsigned>(C::kEmbd);
+      }
+    }
+    flush();
   }
-  hipk::CopyRegions(stream_, list);
+
   s.pos_ = verify_pos0_ + static_cast<std::size_t>(keep);
-  if (s.history_.size() > dst_pos)
-    s.history_[dst_pos] = verify_row3_token_;
-  if (s.history_.size() > s.pos_)
+  if (s.history_.size() >= verify_pos0_) {
+    if (s.history_.size() < s.pos_)
+      s.history_.resize(s.pos_);
+    for (int i = 0; i < keep; ++i) {
+      s.history_[verify_pos0_ + static_cast<std::size_t>(i)] =
+          verify_tokens_[static_cast<std::size_t>(
+              accepted_rows[static_cast<std::size_t>(i)])];
+    }
     s.history_.resize(s.pos_);
+  }
   if (mtp_loaded_) {
-    Check(
-        hipMemcpyAsync(sc.tokens + dst_slot, sc.tokens + 3,
-                       sizeof(std::int32_t), hipMemcpyDeviceToDevice, stream_),
-        "tree token fixup");
+    std::int32_t kept_toks[kMaxVerifyRows]{};
+    for (int i = 0; i < keep; ++i) {
+      kept_toks[i] = verify_tokens_[static_cast<std::size_t>(
+          accepted_rows[static_cast<std::size_t>(i)])];
+    }
+    sc.CopyTokens(stream_, kept_toks, keep);
     MtpFollow(s, sc, verify_pos0_, keep);
   }
 }
@@ -2319,6 +2350,115 @@ void Engine::MtpDraftTree2(Session& s, std::int32_t token0, int k,
               static_cast<std::size_t>(k) * sizeof(float));
 }
 
+void Engine::MtpDraftTree(Session& s, std::int32_t token0, int k,
+                          std::int32_t* ids0, float* logits0,
+                          std::int32_t* ids1a, float* logits1a,
+                          std::int32_t* ids1b, float* logits1b,
+                          std::int32_t* ids2, float* logits2) {
+  using C = Config;
+  if (!mtp_loaded_)
+    throw std::logic_error("nemochonk: no MTP head loaded");
+  if (k < 2 || k > kMaxDraftTop || s.pos_ == 0)
+    throw std::logic_error("nemochonk: invalid MtpDraftTree arguments");
+  const std::size_t mpos0 = s.pos_ - 1;
+  if (mpos0 + 2 >= max_context_)
+    throw std::runtime_error("nemochonk: context full");
+  if (s.mtp_rows_ != mpos0)
+    throw std::logic_error("nemochonk: MTP rows behind the session");
+
+  Scratch& sc = *decode_scratch_;
+  const int per_chunk = kShortlist / hipk::ChunkCount(C::kVocab);
+
+  // Step 0: host token0 -> top-k in top_ids_[0..k) (`d0 = top_ids_[0]`,
+  // `d0_alt = top_ids_[1]`, already contiguous on device).
+  sc.CopyTokens(stream_, &token0, 1);
+  float* hid0_pair = mtp_hidden_;
+  MtpRows(s, sc, sc.tokens, s.h_last_, 1, mpos0, hid0_pair);
+  s.mtp_rows_ = s.pos_;
+  hipk::SignScoresChunkTop(stream_, sign_head_, hid0_pair, per_chunk, sl_ids_);
+  hipk::GatherGemvQ8(stream_, output_, sl_ids_, kShortlist, hid0_pair,
+                     sl_logits_);
+  hipk::TopRow(stream_, sl_logits_, kShortlist, k, top_ids_, top_vals_);
+  hipk::MapIds(stream_, sl_ids_, top_ids_, k);
+
+  // Step 1: batched `M = 2` over both `(d0, d0_alt)` at `[mpos0 + 1, mpos0 + 2]`
+  // with `MakeSiblingPairTopo()` so `d0_alt` masks `d0`, then one `101 MB`
+  // `SignScoresChunkTopPair` sweep scores both branches simultaneously.
+  Check(hipMemcpyAsync(hid0_pair + C::kEmbd, hid0_pair,
+                       C::kEmbd * sizeof(float), hipMemcpyDeviceToDevice,
+                       stream_),
+        "tree hid0 pair");
+  float* hid1_pair = mtp_hidden_ + std::size_t{2} * C::kEmbd;
+  float* hid1a = hid1_pair;
+  float* hid1b = hid1_pair + C::kEmbd;
+  std::int32_t* sl_ids1a = sl_ids_ + kShortlist;
+  std::int32_t* sl_ids1b = sl_ids_ + std::size_t{2} * kShortlist;
+  float* sl_logits1a = sl_logits_ + kShortlist;
+  float* sl_logits1b = sl_logits_ + std::size_t{2} * kShortlist;
+  std::int32_t* tids1a = top_ids_ + kMaxDraftTop;
+  std::int32_t* tids1b = top_ids_ + std::size_t{2} * kMaxDraftTop;
+  float* tvals1a = top_vals_ + kMaxDraftTop;
+  float* tvals1b = top_vals_ + std::size_t{2} * kMaxDraftTop;
+
+  sc.tree_topo = strigid::MakeSiblingPairTopo();
+  try {
+    MtpRows(s, sc, top_ids_, hid0_pair, 2, mpos0 + 1, hid1_pair,
+            /*kv_only=*/false, /*all_hidden=*/true);
+  } catch (...) {
+    sc.tree_topo = {};
+    throw;
+  }
+  sc.tree_topo = {};
+  hipk::SignScoresChunkTopPair(stream_, sign_head_, hid1a, hid1b, per_chunk,
+                               sl_ids1a, sl_ids1b);
+  hipk::GatherGemvQ8(stream_, output_, sl_ids1a, kShortlist, hid1a,
+                     sl_logits1a);
+  hipk::TopRow(stream_, sl_logits1a, kShortlist, k, tids1a, tvals1a);
+  hipk::MapIds(stream_, sl_ids1a, tids1a, k);
+  hipk::GatherGemvQ8(stream_, output_, sl_ids1b, kShortlist, hid1b,
+                     sl_logits1b);
+  hipk::TopRow(stream_, sl_logits1b, kShortlist, k, tids1b, tvals1b);
+  hipk::MapIds(stream_, sl_ids1b, tids1b, k);
+
+  // Step 2: chained directly on device from `d1 = tids1a[0]` at `mpos0 + 2`
+  // (overwriting `d0_alt`'s scratch KV slot while attending causally to
+  // `[0..mpos0 + 1]`).
+  float* hid2 = mtp_hidden_ + std::size_t{4} * C::kEmbd;
+  std::int32_t* sl_ids2 = sl_ids_ + std::size_t{3} * kShortlist;
+  float* sl_logits2 = sl_logits_ + std::size_t{3} * kShortlist;
+  std::int32_t* tids2 = top_ids_ + std::size_t{3} * kMaxDraftTop;
+  float* tvals2 = top_vals_ + std::size_t{3} * kMaxDraftTop;
+  MtpRows(s, sc, tids1a, hid1a, 1, mpos0 + 2, hid2);
+  hipk::SignScoresChunkTop(stream_, sign_head_, hid2, per_chunk, sl_ids2);
+  hipk::GatherGemvQ8(stream_, output_, sl_ids2, kShortlist, hid2, sl_logits2);
+  hipk::TopRow(stream_, sl_logits2, kShortlist, k, tids2, tvals2);
+  hipk::MapIds(stream_, sl_ids2, tids2, k);
+
+  const auto bytes_i = static_cast<std::size_t>(k) * sizeof(std::int32_t);
+  const auto bytes_f = static_cast<std::size_t>(k) * sizeof(float);
+  for (std::size_t slot = 0; slot < 4; ++slot) {
+    Check(hipMemcpyAsync(host_pick_ids_ + slot * kMaxDraftTop,
+                         top_ids_ + slot * kMaxDraftTop, bytes_i,
+                         hipMemcpyDeviceToHost, stream_),
+          "tree draft ids");
+    Check(hipMemcpyAsync(host_pick_vals_ + slot * kMaxDraftTop,
+                         top_vals_ + slot * kMaxDraftTop, bytes_f,
+                         hipMemcpyDeviceToHost, stream_),
+          "tree draft vals");
+  }
+  Check(hipStreamSynchronize(stream_), "tree draft");
+  std::memcpy(ids0, host_pick_ids_, bytes_i);
+  std::memcpy(logits0, host_pick_vals_, bytes_f);
+  std::memcpy(ids1a, host_pick_ids_ + kMaxDraftTop, bytes_i);
+  std::memcpy(logits1a, host_pick_vals_ + kMaxDraftTop, bytes_f);
+  std::memcpy(ids1b, host_pick_ids_ + std::size_t{2} * kMaxDraftTop, bytes_i);
+  std::memcpy(logits1b, host_pick_vals_ + std::size_t{2} * kMaxDraftTop,
+              bytes_f);
+  std::memcpy(ids2, host_pick_ids_ + std::size_t{3} * kMaxDraftTop, bytes_i);
+  std::memcpy(logits2, host_pick_vals_ + std::size_t{3} * kMaxDraftTop,
+              bytes_f);
+}
+
 void Engine::MtpDraftStepBatch(std::span<const BatchDraftReq> reqs, int step,
                                std::span<BatchDraftOut> outs) {
   using C = Config;
@@ -2379,19 +2519,15 @@ void Engine::MtpDraftStepBatch(std::span<const BatchDraftReq> reqs, int step,
     ApplyInputRows(s, sc.xf + static_cast<std::size_t>(r) * C::kEmbd, 1,
                    mpos + 1, 1);
   }
-  hipk::RmsNorm(st, sc.xf, C::kEmbd, mtp_enorm_, sc.hid, kLdHid, C::kEmbd, M,
-                eps);
-  hipk::RmsNorm(st, lane_h_, C::kEmbd, mtp_hnorm_, sc.hid + C::kEmbd, kLdHid,
-                C::kEmbd, M, eps);
+  hipk::RmsNormPair(st, sc.xf, C::kEmbd, mtp_enorm_, sc.hid, kLdHid, lane_h_,
+                    C::kEmbd, mtp_hnorm_, sc.hid + C::kEmbd, kLdHid, C::kEmbd,
+                    M, eps);
   Mm(sc, mtp_eh_proj_, sc.hid, kLdHid, sc.mx, kLdU, M, hipk::Epilogue::kStore);
   hipk::RmsNorm(st, sc.mx, kLdU, b.attn_norm, sc.xa, kLdE, C::kEmbd, M, eps);
 
   // Shared MTP MQA projections + per-session MTP KV/indexer cache updates.
   Mm(sc, b.mqa_proj, sc.xa, kLdE, sc.proj, Fused::kMqaRows, M,
      hipk::Epilogue::kStore);
-  hipk::LayerNorm(st, sc.proj + Fused::kMqaIdxK, Fused::kMqaRows, b.idx_k_norm,
-                  b.idx_k_norm_b, sc.idxk, C::kIdxDim, C::kIdxDim, M,
-                  config_.ln_eps);
   bool any_sparse = false;
   for (int r = 0; r < M; ++r) {
     Session::Mqa& m = reqs[r].session->mtp;
@@ -2399,13 +2535,9 @@ void Engine::MtpDraftStepBatch(std::span<const BatchDraftReq> reqs, int step,
         reqs[r].session->pos_ - 1 + static_cast<std::size_t>(step);
     const int p = static_cast<int>(mpos);
     const float* pr = sc.proj + static_cast<std::size_t>(r) * Fused::kMqaRows;
-    hipk::StoreF16Rows(st, pr + Fused::kMqaK, Fused::kMqaRows, m.k, C::kHeadDim,
-                       p, 1);
-    hipk::StoreF16Rows(st, pr + Fused::kMqaV, Fused::kMqaRows, m.v, C::kHeadDim,
-                       p, 1);
-    hipk::StoreFp8E4m3Rows(
-        st, sc.idxk + static_cast<std::size_t>(r) * C::kIdxDim, C::kIdxDim,
-        m.idx, C::kIdxDim, p, 1);
+    hipk::StoreMqaKvIdx(st, pr, Fused::kMqaRows, Fused::kMqaK, Fused::kMqaV,
+                        Fused::kMqaIdxK, b.idx_k_norm, b.idx_k_norm_b,
+                        config_.ln_eps, m.k, m.v, m.idx, p, 1);
     any_sparse = any_sparse || (mpos + 1 > C::kIdxTopK);
   }
   if (any_sparse) {
@@ -2460,14 +2592,11 @@ void Engine::MtpDraftStepBatch(std::span<const BatchDraftReq> reqs, int step,
   Mm(sc, b.mqa_out, sc.o, kLdQ, sc.upd, kLdU, M, hipk::Epilogue::kStore);
 
   // Shared MTP MoE + shared-expert FFN across all M sessions.
-  const std::size_t n_elem = static_cast<std::size_t>(M) * kLdU;
-  hipk::Add(st, sc.mx, sc.upd, sc.mres, n_elem);
-  hipk::RmsNorm(st, sc.mres, kLdU, b.ffn_norm, sc.xf, kLdE, C::kEmbd, M, eps);
-  hipk::RmsNorm(st, sc.mx, kLdU, b.pre_exp_norm, sc.xs, kLdE, C::kEmbd, M, eps);
+  hipk::AddRmsNormDual(st, sc.mx, sc.upd, sc.mres, kLdU, b.ffn_norm, sc.xf,
+                       b.pre_exp_norm, sc.xs, kLdE, C::kEmbd, M, eps);
   MoeFfn(b, sc, M, sc.xf, false, sc.xs);
-  hipk::Add(st, sc.mres, sc.upd, sc.mres, n_elem);
-  hipk::RmsNorm(st, sc.mres, kLdU, mtp_head_norm_, lane_h_, C::kEmbd, C::kEmbd,
-                M, eps);
+  hipk::AddRmsNorm(st, sc.mres, sc.upd, kLdU, mtp_head_norm_, lane_h_, C::kEmbd,
+                   C::kEmbd, M, eps, /*all_rows=*/true);
 
   hipk::CopyList h_out_copy;
   for (int r = 0; r < M; ++r) {
@@ -2581,17 +2710,18 @@ void Engine::Argmax(const float* logits, int rows, std::int32_t* ids_dev) {
                    ids_dev, nullptr, nullptr, arg_workspace_);
 }
 
-void Engine::ScreenSurvivorsDevice(const int** count_dev,
-                                   const std::int32_t** codes_dev,
-                                   const float** vals_dev) const noexcept {
+void Engine::ScreenSurvivorsDevice(
+    const int** count_dev, const std::int32_t** codes_dev,
+    const float** vals_dev, const std::uint32_t** lmax_dev) const noexcept {
   if (screen_scratch_ == nullptr) {
     if (count_dev) *count_dev = nullptr;
     if (codes_dev) *codes_dev = nullptr;
     if (vals_dev) *vals_dev = nullptr;
+    if (lmax_dev) *lmax_dev = nullptr;
     return;
   }
   hipk::ScreenScratchView(screen_scratch_, static_cast<int>(Config::kVocab),
-                          count_dev, codes_dev, vals_dev);
+                          count_dev, codes_dev, vals_dev, lmax_dev);
 }
 
 }  // namespace gufo::models::nemochonk

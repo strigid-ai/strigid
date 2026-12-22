@@ -1,0 +1,26 @@
+gdp_proj     n= 18528 k= 3072 rows= 1    274.3 us  220.5 GB/s
+gdp_proj     n= 18528 k= 3072 rows= 3    266.8 us  226.7 GB/s
+gdp_out      n=  3072 k= 1536 rows= 1     24.0 us  209.0 GB/s
+gdp_out      n=  3072 k= 1536 rows= 3     24.6 us  203.6 GB/s
+mqa_proj     n=  4736 k= 3072 rows= 1     75.9 us  203.7 GB/s
+mqa_proj     n=  4736 k= 3072 rows= 3     75.7 us  204.3 GB/s
+mqa_out      n=  3072 k= 4096 rows= 1    220.4 us   60.6 GB/s
+mqa_out      n=  3072 k= 4096 rows= 3     67.7 us  197.5 GB/s
+dense_up     n= 12288 k= 3072 rows= 1    183.1 us  219.0 GB/s
+dense_up     n= 12288 k= 3072 rows= 3    178.6 us  224.6 GB/s
+dense_down   n=  3072 k=12288 rows= 1    186.7 us  214.8 GB/s
+dense_down   n=  3072 k=12288 rows= 3    178.6 us  224.5 GB/s
+up_shexp     n=  4096 k= 3072 rows= 1     62.5 us  214.0 GB/s
+up_shexp     n=  4096 k= 3072 rows= 3     67.6 us  197.9 GB/s
+down_shexp   n=  3072 k= 4096 rows= 1     61.7 us  216.7 GB/s
+down_shexp   n=  3072 k= 4096 rows= 3     68.8 us  194.2 GB/s
+latent_down  n=   768 k= 3072 rows= 1     13.5 us  185.3 GB/s
+latent_down  n=   768 k= 3072 rows= 3     14.3 us  175.3 GB/s
+latent_up    n=  3072 k=  768 rows= 1     13.3 us  187.9 GB/s
+latent_up    n=  3072 k=  768 rows= 3     15.5 us  161.4 GB/s
+idx_q_b      n=   512 k= 3072 rows= 1      9.5 us  175.5 GB/s
+idx_q_b      n=   512 k= 3072 rows= 3     10.7 us  156.8 GB/s
+eh_proj      n=  3072 k= 6144 rows= 1     99.2 us  202.1 GB/s
+eh_proj      n=  3072 k= 6144 rows= 3     94.2 us  213.0 GB/s
+head         n=262144 k= 3072 rows= 1   3666.0 us  233.4 GB/s
+head         n=262144 k= 3072 rows= 3   3610.4 us  237.0 GB/s

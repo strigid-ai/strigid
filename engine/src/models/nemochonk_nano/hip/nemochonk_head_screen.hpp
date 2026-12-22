@@ -48,11 +48,23 @@ inline constexpr int kMaxScreenRows = 16;
 
 /// Device pointers inside `scratch` populated by the last `ScreenHead` call:
 /// `*count_dev` holds total surviving `(row * n + vocab_id)` entries across
-/// all `rows`, `list_dev[0..count)` holds their encoded indices, and
-/// `vals_dev[0..count)` holds their exact Q8 logits.
+/// all `rows`, `list_dev[0..count)` holds their encoded indices,
+/// `vals_dev[0..count)` holds their exact Q8 logits, and optional `lmax_dev`
+/// points to `lmax[0..kMaxScreenRows)` (ordered keys of each row's exact lower
+/// bound threshold; `lmax[0..16)` sits immediately before `count` in memory).
 void ScreenScratchView(const void* scratch, int n, const int** count_dev,
                        const std::int32_t** list_dev,
-                       const float** vals_dev) noexcept;
+                       const float** vals_dev,
+                       const std::uint32_t** lmax_dev = nullptr) noexcept;
+
+/// Decodes an ordered unsigned key from `ScreenScratchView`'s `lmax_dev` back
+/// into its IEEE-754 float threshold.
+[[nodiscard]] inline float ScreenUnkey(std::uint32_t k) noexcept {
+  const std::uint32_t u = (k & 0x80000000u) != 0u ? (k & 0x7FFFFFFFu) : ~k;
+  float f = 0.0f;
+  __builtin_memcpy(&f, &u, sizeof(f));
+  return f;
+}
 
 /// logits[t][0..n) for t < rows (row stride ldy): the screened head of rows
 /// x[t] (stride ldx) against the Q8 head `w` (same n, k) and its screen.

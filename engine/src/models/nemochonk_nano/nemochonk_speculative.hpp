@@ -53,6 +53,7 @@ public:
   /// [Engine::kMaxBatchRows][vocab]: the rows of the last verification pass.
   [[nodiscard]] float* verify_logits() const { return verify_logits_; }
   static constexpr std::size_t kMaxFastSurvivors = 16384;
+  static constexpr int kMaxDeviceTopK = 64;
 
   /// Copies `rows` (at most Engine::kMaxBatchRows) device rows of the
   /// verification logits' layout into pinned host memory and waits; valid
@@ -61,14 +62,26 @@ public:
                                             std::size_t rows);
 
   /// Copies the compact `ScreenHead` survivor list (`<= kMaxFastSurvivors`
-  /// `(row, token_id, exact_logit)` triples across `rows` rows) into pinned
-  /// host memory and buckets/sorts per row in ascending `TokenId` order.
+  /// `(row, token_id, exact_logit)` triples across `rows` rows) and per-row
+  /// exact lower-bound thresholds (`lmax`) into pinned host memory and
+  /// buckets/sorts per row in ascending `TokenId` order.
   /// Returns true when all `rows` have finite, complete survivor sets.
-  bool CaptureScreenedSurvivors(std::size_t rows, std::size_t vocab);
+  bool CaptureScreenedSurvivors(std::size_t rows, std::size_t vocab,
+                                float margin = 0.0F);
+  /// Extracts the exact top-`k` (`1 <= k <= kMaxDeviceTopK`) finite logits per
+  /// row from unscreened `verify_logits_` on device via `hipk::TopRows` and
+  /// copies only `rows * k * 8` bytes to pinned host memory (`640 bytes` for
+  /// `rows=4, k=20` vs `4.19 MB` full-vocab D2H copy). Throws `NonfiniteLogits`
+  /// if any row contains a non-finite logit.
+  bool CaptureExactTopK(std::size_t rows, std::size_t vocab, int k);
   void ClearScreenedSurvivors() noexcept;
   [[nodiscard]] bool HasCompactRow(std::size_t global_row) const noexcept {
     return global_row < row_compact_valid_.size() &&
            row_compact_valid_[global_row];
+  }
+  [[nodiscard]] int CompactRowExactTopK(std::size_t global_row) const noexcept {
+    return global_row < row_exact_topk_.size() ? row_exact_topk_[global_row]
+                                               : 0;
   }
   [[nodiscard]] std::span<const sampling::TokenId> CompactRowIds(
       std::size_t global_row) const noexcept {
@@ -82,6 +95,11 @@ public:
       std::size_t global_row) const noexcept {
     return row_argmax_[global_row];
   }
+  [[nodiscard]] float CompactRowUpperCut(
+      std::size_t global_row) const noexcept {
+    return row_upper_cut_[global_row];
+  }
+  void EnsureRowUnscreened(std::size_t global_row);
 
 private:
   friend class NemoChonkTargetExecutor;
@@ -89,13 +107,18 @@ private:
   const ::nemochonk::text::Tokenizer* tok_;
   float* verify_logits_{nullptr};
   float* host_rows_{nullptr};  // pinned [Engine::kMaxBatchRows][kVocabRow]
-  int* survivor_count_{nullptr};
+  std::uint32_t* survivor_hdr_{nullptr};  // pinned [kMaxScreenRows lmax + count]
   std::int32_t* survivor_codes_{nullptr};
   float* survivor_vals_{nullptr};
+  std::int32_t* topk_ids_dev_{nullptr};   // device [kMaxBatchRows * kMaxDeviceTopK]
+  float* topk_vals_dev_{nullptr};         // device [kMaxBatchRows * kMaxDeviceTopK]
   std::array<std::vector<sampling::TokenId>, Engine::kMaxBatchRows> row_ids_{};
   std::array<std::vector<float>, Engine::kMaxBatchRows> row_vals_{};
   std::array<sampling::TokenId, Engine::kMaxBatchRows> row_argmax_{};
+  std::array<float, Engine::kMaxBatchRows> row_upper_cut_{};
+  std::array<int, Engine::kMaxBatchRows> row_exact_topk_{};
   std::array<bool, Engine::kMaxBatchRows> row_compact_valid_{};
+  std::array<bool, Engine::kMaxBatchRows> row_unscreened_{};
   std::vector<NemoChonkTargetExecutor*> pending_;
 };
 
@@ -123,6 +146,9 @@ public:
   void SetSampledScreen(std::optional<float> margin) noexcept {
     sampled_screen_ = margin;
   }
+  void SetSampledTopK(std::optional<int> top_k) noexcept {
+    sampled_top_k_ = top_k;
+  }
   [[nodiscard]] sampling::TokenId ForwardPromptBatch(
       std::span<const sampling::TokenId> prompt_tokens) override;
   [[nodiscard]] sampling::TokenId ForwardToken(sampling::TokenId token_id,
@@ -131,7 +157,7 @@ public:
   void SaveState(std::uint32_t valid_context) override;
   void RestoreState() override;
   [[nodiscard]] bool SupportsDeviceResidentSampling() const noexcept override {
-    return sampled_screen_.has_value();
+    return sampled_screen_.has_value() || sampled_top_k_.has_value();
   }
   [[nodiscard]] sampling::TokenId SampleVerificationLogits(
       std::size_t row, sampling::SamplerState& sampler) override;
@@ -196,6 +222,7 @@ private:
   NemoChonkSlot* slot_;
   std::optional<Pending> pending_;
   std::optional<float> sampled_screen_;
+  std::optional<int> sampled_top_k_;
   int last_row0_{0};  // the last pass's first row (CopyVerificationLogits)
   std::vector<float> host_;
   std::shared_ptr<strigid::StrigidSessionLookup> lookup_;
