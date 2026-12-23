@@ -1,6 +1,6 @@
 # Strix Halo Staging, Container Build & Benchmark Guide (`gfx1151`)
 
-Date: 2026-12-22  
+Date: 2026-12-23  
 Target hardware: AMD Strix Halo (Ryzen AI Max+ 395 / Radeon 8060S `gfx1151`, 40 CUs, 128 GB unified LPDDR5X, Linux x86_64 with `/dev/kfd` and `/dev/dri`)
 
 ---
@@ -38,11 +38,11 @@ sudo mkdir -p /models/nemochonk-nano-95b-a7b
 sudo chown "$USER" /models/nemochonk-nano-95b-a7b
 ```
 
-### 2.1 Option A (Recommended — Exact Benchmarked `MXFP4-Q8_0-MTP` Setup)
+### 2.1 Option A (Recommended — `v0.5.0` `MXFP4-IQ4NL-Aggressive-MTP` or `v0.4.0` `MXFP4-Q8_0-MTP`)
 
-All published Strigid `v0.2`–`v0.3.1` benchmarks (`83.0–89.8 tok/s` greedy MTP, `90.1 tok/s` code-edit, `106.6 tok/s` 4-stream concurrency) use **native `MXFP4` 512-expert weights + `Q8_0` dense/shared/MTP projections** (`55.18 GB` / `51.39 GiB`) derived from [`Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF`](https://huggingface.co/Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF) (converted from [`mistralai/NemoChonk-Nano-95B-A7B-Preview`](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)):
+Strigid `v0.5.0`'s recommended production configuration (`89.5–103.6 tok/s` deterministic probes, `98.9–100.3 tok/s` code-edit, `122.7 tok/s` 4-stream concurrency, `54.22%` MTP acceptance) uses **native `MXFP4` 512-expert weights + surgical `IQ4_NL` dense/head + `Q8_0` embeddings/routers/latents/DSA-indexers** (`53.90 GB` / `50.20 GiB`), converted directly from [`Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF`](https://huggingface.co/Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF) (derived from [`mistralai/NemoChonk-Nano-95B-A7B-Preview`](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)) using the bundled `/usr/local/bin/strigid-quantize-dense` tool — no external `llama.cpp` clone required:
 
-1. **Download the native `MXFP4 + BF16 + MTP` GGUF and 30-layer `BF16` ViT `mmproj`:**
+1. **Download the native `MXFP4 + BF16 + MTP` master GGUF and 30-layer `BF16` ViT `mmproj`:**
    ```bash
    pip install -U "huggingface_hub[cli]"
    hf download Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF \
@@ -57,26 +57,23 @@ All published Strigid `v0.2`–`v0.3.1` benchmarks (`83.0–89.8 tok/s` greedy M
    - `a033d2ac3eb7b4a82fd0a6ebc9f93af69e94db5f82da407a18b051b92af5b97b` — `NemoChonk-Nano-95B-A7B-Preview-MXFP4-MTP.gguf` (`59.90 GB`)
    - `ebee84979a8702cc1ae89ec99b68bd1e21ae43a39217625f34205e643f7a2872` — `mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf` (`3.38 GB`)
 
-2. **Quantize only the `BF16` dense/shared/MTP projections to `Q8_0` (preserving native `MXFP4` routed experts untouched):**
-   Without `--allow-requantize`, `llama-quantize` leaves all 58 `MXFP4` routed-expert tensors and 612 `F32` norm/gate tensors untouched byte-for-byte while converting the 405 `BF16` dense/shared/MTP tensors to `Q8_0` (`59.90 GB -> 55.18 GB`). That halves dense projection DRAM traffic on Strix Halo's `256 GB/s` bus and unlocks Strigid's custom Wave32 `GemvQ8` HIP kernels (`224–237 GB/s`):
+2. **Build `localhost/strigid:active` (see §3), then run `strigid-quantize-dense --preset aggressive` (~60 s OpenMP streaming directly from `BF16`, zero double-quantization):**
+   `strigid-quantize-dense` copies all 58 `MXFP4` routed-expert tensors and 612 `F32` norm/gate tensors byte-for-byte, quantizes sensitive embeddings, 512-way MoE routers, latent bottleneck projections, GDP step/decay tails, and DSA sparse-attention indexers (`123` tensors) to `Q8_0`, and quantizes shared/dense FFN, GDP main/output, MQA KV/output, and the Trunk+MTP 262k LM head (`282` tensors) to `IQ4_NL` (`59.90 GB -> 53.90 GB` / `50.20 GiB`):
    ```bash
-   git clone https://github.com/eauchs/llama.cpp.git /var/tmp/llama-nemochonk
-   git -C /var/tmp/llama-nemochonk checkout 6bc142277bcdaa27e8a9411185aade071d645871
-   cmake -S /var/tmp/llama-nemochonk -B /var/tmp/llama-nemochonk/build -DCMAKE_BUILD_TYPE=Release
-   cmake --build /var/tmp/llama-nemochonk/build --target llama-quantize -j"$(nproc)"
+   sudo podman run --rm -v /models/nemochonk-nano-95b-a7b:/models \
+     --entrypoint /usr/local/bin/strigid-quantize-dense localhost/strigid:active \
+     --preset aggressive \
+     /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-MTP.gguf \
+     /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf
 
-   /var/tmp/llama-nemochonk/build/bin/llama-quantize \
-     /models/nemochonk-nano-95b-a7b/NemoChonk-Nano-95B-A7B-Preview-MXFP4-MTP.gguf \
-     /models/nemochonk-nano-95b-a7b/NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf \
-     Q8_0
-
-   # Optional: remove the 59.9 GB BF16-dense source file and temporary builder once finished:
-   rm -rf /models/nemochonk-nano-95b-a7b/NemoChonk-Nano-95B-A7B-Preview-MXFP4-MTP.gguf /var/tmp/llama-nemochonk
+   # Optional: remove the 59.9 GB BF16-dense master source file once verified:
+   rm -f /models/nemochonk-nano-95b-a7b/NemoChonk-Nano-95B-A7B-Preview-MXFP4-MTP.gguf
    ```
+   *(Variants: pass `--preset safe` to keep `output.weight` and `blk.40.*` MTP projections in `Q8_0` (`50.97 GiB`), or use `llama-quantize ... Q8_0` without `--allow-requantize` to produce the `v0.4.0` full 8-bit dense `NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf` (`51.39 GiB`).)*
 
 | Final Staged File (`/models/nemochonk-nano-95b-a7b/`) | Size | Role |
 |---|---:|---|
-| `NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf` | 55.2 GB (`51.4 GiB`) | Single-file combined 40-block (72-sublayer) 95B-A7B trunk (`MXFP4` 512 routed experts top-10 + `Q8_0` shared/dense + 24-head Gated DeltaProduct + FP8 `dsa.topk=2048` sparse MQA) **plus** embedded block-40 `Q8_0` MTP head (`nextn_predict_layers = 1`) |
+| `NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf` | 53.9 GB (`50.2 GiB`) | Single-file combined 40-block (72-sublayer) 95B-A7B trunk (`MXFP4` 512 routed experts top-10 + `IQ4_NL` shared/dense/GDP/MQA/LM-head + `Q8_0` embeddings/routers/latents/DSA-indexers) **plus** embedded block-40 `IQ4_NL`+`Q8_0` MTP head (`nextn_predict_layers = 1`) |
 | `mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf` | 3.4 GB (`3.1 GiB`) | Native 30-layer 14px-patch ViT vision encoder + projector (`BF16`) |
 | `nemochonk.sngram` *(optional, see §3.1)* | 128 MiB | Unpinned OS-page-cached `.sngram` continuation table (`4,194,304` buckets, per-length `[1..5]` Misra-Gries builder; `STRIGID_NGRAM_PATH=/models/nemochonk.sngram`) |
 
@@ -127,8 +124,8 @@ sudo podman tag localhost/strigid:dev localhost/strigid:active
 ```
 
 The multi-stage [`Containerfile`](../deploy/strix-halo/Containerfile):
-1. Compiles `strigid` (`strigid-0.3.1`) for `AMDGPU_TARGETS=gfx1151` (`RelWithDebInfo`).
-2. Builds `/usr/local/bin/strigid-ngram-build`, `/usr/local/bin/strigid-tokenize`, and `/usr/local/bin/strigid-gemv-bench` (`gfx1151` Wave32 GEMV microbenchmark).
+1. Compiles `strigid` (`v0.5.0`) for `AMDGPU_TARGETS=gfx1151` (`RelWithDebInfo`).
+2. Builds `/usr/local/bin/strigid-quantize-dense` (`BF16 -> IQ4_NL/Q8_0` streaming converter), `/usr/local/bin/strigid-ngram-build`, `/usr/local/bin/strigid-tokenize`, and `/usr/local/bin/strigid-gemv-bench` (`gfx1151` Wave32 `Q8_0` + `IQ4_NL` GEMV microbenchmark).
 3. Stages the runtime closure into `ghcr.io/gufo-org/toolboxes/gufo-runtime:0.43.0` with `ENTRYPOINT ["/usr/local/bin/strigid"]`.
 
 ### 3.1 Optional: Building a Custom `.sngram` Continuation Table
@@ -141,7 +138,7 @@ To build one, concatenate `~20–100 MB` of representative UTF-8 source files, M
 # 1. Tokenize your corpus into raw int32 token IDs:
 sudo podman run --rm -v /models/nemochonk-nano-95b-a7b:/models:ro -v /var/tmp/corpus:/work \
   --entrypoint /usr/local/bin/strigid-tokenize localhost/strigid:active \
-  --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf \
+  --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf \
   --out /work/corpus.ids /work/corpus.txt
 
 # 2. Build a 128 MiB mmap-ready power-of-two `.sngram` continuation table:
@@ -171,7 +168,7 @@ sudo podman run -d --name strigid \
   -e STRIGID_NGRAM_PATH=/models/nemochonk.sngram \
   localhost/strigid:active \
   serve --host 0.0.0.0 --port 8080 --sessions 4 --max-request-bytes 33554432 \
-  llm --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf \
+  llm --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf \
       --mmproj /models/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf \
       --served-model-name nemochonk-nano-95b-a7b \
       --accept-any-model --context 262144 --max-tokens 32768 \
