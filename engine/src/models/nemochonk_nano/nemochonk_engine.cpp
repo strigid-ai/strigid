@@ -70,9 +70,10 @@ void UpDownF16(hipStream_t st, const hipk::Q8Matrix& up,
   hipk::GemmQ8(st, down, h16, kLdHid, y, kLdU, rows, hipk::Epilogue::kStore);
 }
 
-std::size_t Q8Bytes(std::size_t n, std::size_t k) {
-  const std::size_t ldq =
-      static_cast<std::size_t>(hipk::Q8RowStride(static_cast<int>(k)));
+std::size_t Q8Bytes(std::size_t n, std::size_t k, bool iq4_nl = false) {
+  const std::size_t ldq = static_cast<std::size_t>(
+      iq4_nl ? hipk::Iq4NlRowStride(static_cast<int>(k))
+             : hipk::Q8RowStride(static_cast<int>(k)));
   return Up(n * ldq) + Up(n * k / 32 * sizeof(__half));
 }
 
@@ -93,7 +94,9 @@ public:
       : reader_(reader), s_(s) {}
 
   // ---- planning ----
-  void PlanQ8(std::size_t n, std::size_t k) { total_ += Q8Bytes(n, k); }
+  void PlanQ8(std::size_t n, std::size_t k, bool iq4_nl = false) {
+    total_ += Q8Bytes(n, k, iq4_nl);
+  }
   void PlanBytes(std::size_t bytes) { total_ += Up(bytes); }
   [[nodiscard]] std::size_t total() const { return total_; }
 
@@ -116,33 +119,42 @@ public:
     return p;
   }
 
-  /// A Q8 matrix of `n` rows of `k` whose parts are filled by AddQ8Rows.
-  hipk::Q8Matrix NewQ8(int n, int k) {
+  /// A Q8 or IQ4_NL matrix of `n` rows of `k` whose parts are filled by
+  /// AddQ8Rows.
+  hipk::Q8Matrix NewQ8(int n, int k, bool iq4_nl = false) {
     hipk::Q8Matrix m;
     m.n = n;
     m.k = k;
-    m.ldq = hipk::Q8RowStride(k);
+    m.iq4_nl = iq4_nl;
+    m.ldq = iq4_nl ? hipk::Iq4NlRowStride(k) : hipk::Q8RowStride(k);
     m.qs = static_cast<std::int8_t*>(Take(static_cast<std::size_t>(n) * m.ldq));
     m.d = static_cast<__half*>(
         Take(static_cast<std::size_t>(n) * k / 32 * sizeof(__half)));
     return m;
   }
-  /// Rows [row0, row0 + rows of t) of `m` from Q8_0 tensor `t`.
+  /// Rows [row0, row0 + rows of t) of `m` from Q8_0 or IQ4_NL tensor `t`.
   void AddQ8Rows(const hipk::Q8Matrix& m, int row0, Tensor t) {
-    const std::size_t blocks = t->size_bytes / 34;
+    const bool iq4 = t->type == core::GgmlType::kIQ4_NL;
+    if (iq4 != m.iq4_nl)
+      throw std::logic_error("nemochonk: mixed quant types in fused Q8Matrix");
+    const std::size_t blocks = t->size_bytes / (iq4 ? 18 : 34);
     auto* qs =
         const_cast<std::int8_t*>(m.qs) + static_cast<std::size_t>(row0) * m.ldq;
     auto* d =
         const_cast<__half*>(m.d) + static_cast<std::size_t>(row0) * m.k / 32;
     const int k = m.k, ldq = m.ldq;
     Stage(t, [=, this](const void* raw) {
-      hipk::RepackQ8(s_, raw, qs, d, blocks, k, ldq);
+      if (iq4)
+        hipk::RepackIq4Nl(s_, raw, qs, d, blocks, k, ldq);
+      else
+        hipk::RepackQ8(s_, raw, qs, d, blocks, k, ldq);
     });
   }
   hipk::Q8Matrix Q8(Tensor t) {
     const int k = static_cast<int>(t->dimensions[0]);
     const int n = static_cast<int>(t->ElementCount() / t->dimensions[0]);
-    auto m = NewQ8(n, k);
+    const bool iq4 = t->type == core::GgmlType::kIQ4_NL;
+    auto m = NewQ8(n, k, iq4);
     AddQ8Rows(m, 0, t);
     return m;
   }
@@ -297,8 +309,9 @@ void LoadBlock(WeightLoader& L, const BlockWeights& w, bool plan,
     return L.F32(t);
   };
   auto q8 = [&](Tensor t) -> hipk::Q8Matrix {
+    const bool iq4 = t->type == core::GgmlType::kIQ4_NL;
     if (plan) {
-      L.PlanQ8(t->ElementCount() / t->dimensions[0], t->dimensions[0]);
+      L.PlanQ8(t->ElementCount() / t->dimensions[0], t->dimensions[0], iq4);
       return {};
     }
     return L.Q8(t);
@@ -306,13 +319,20 @@ void LoadBlock(WeightLoader& L, const BlockWeights& w, bool plan,
   auto fused = [&](std::initializer_list<Tensor> parts,
                    int k) -> hipk::Q8Matrix {
     int n = 0;
-    for (auto t : parts)
+    bool iq4 = false;
+    bool first = true;
+    for (auto t : parts) {
+      if (first) {
+        iq4 = t->type == core::GgmlType::kIQ4_NL;
+        first = false;
+      }
       n += static_cast<int>(t->ElementCount() / t->dimensions[0]);
+    }
     if (plan) {
-      L.PlanQ8(n, k);
+      L.PlanQ8(n, k, iq4);
       return {};
     }
-    auto m = L.NewQ8(n, k);
+    auto m = L.NewQ8(n, k, iq4);
     int row = 0;
     for (auto t : parts) {
       L.AddQ8Rows(m, row, t);
@@ -345,7 +365,27 @@ void LoadBlock(WeightLoader& L, const BlockWeights& w, bool plan,
   d.hc_attn_mix = f32(w.hc_attn.mix);
   if (w.kind.mixer == Mixer::kGdp) {
     const auto& g = w.gdp;
-    d.gdp_proj = fused({g.q, g.k, g.v, g.gate, g.alpha, g.beta}, C::kEmbd);
+    d.gdp_tail1 = {};
+    d.gdp_tail2 = {};
+    d.gdp_tail1_off = 0;
+    d.gdp_tail2_off = 0;
+    if (g.q->type == g.gate->type && g.q->type == g.alpha->type) {
+      d.gdp_proj = fused({g.q, g.k, g.v, g.gate, g.alpha, g.beta}, C::kEmbd);
+    } else if (g.q->type == g.gate->type) {
+      d.gdp_proj = fused({g.q, g.k, g.v, g.gate}, C::kEmbd);
+      d.gdp_tail1 = fused({g.alpha, g.beta}, C::kEmbd);
+      d.gdp_tail1_off = Fused::kGdpAlpha;
+    } else if (g.gate->type == g.alpha->type) {
+      d.gdp_proj = fused({g.q, g.k, g.v}, C::kEmbd);
+      d.gdp_tail1 = fused({g.gate, g.alpha, g.beta}, C::kEmbd);
+      d.gdp_tail1_off = Fused::kGdpGate;
+    } else {
+      d.gdp_proj = fused({g.q, g.k, g.v}, C::kEmbd);
+      d.gdp_tail1 = q8(g.gate);
+      d.gdp_tail1_off = Fused::kGdpGate;
+      d.gdp_tail2 = fused({g.alpha, g.beta}, C::kEmbd);
+      d.gdp_tail2_off = Fused::kGdpAlpha;
+    }
     d.gdp_out = q8(g.out);
     d.gdp_conv = f32(g.conv);
     d.gdp_a = f32(g.a);
@@ -353,7 +393,13 @@ void LoadBlock(WeightLoader& L, const BlockWeights& w, bool plan,
     d.gdp_norm = f32(g.norm);
   } else {
     const auto& m = w.mqa;
-    d.mqa_proj = fused({m.q, m.k, m.v, m.idx_k}, C::kEmbd);
+    d.mqa_idx_k = {};
+    if (m.q->type == m.idx_k->type) {
+      d.mqa_proj = fused({m.q, m.k, m.v, m.idx_k}, C::kEmbd);
+    } else {
+      d.mqa_proj = fused({m.q, m.k, m.v}, C::kEmbd);
+      d.mqa_idx_k = q8(m.idx_k);
+    }
     d.mqa_out = q8(m.out);
     d.idx_q_b = q8(m.idx_q_b);
     d.idx_k_norm = f32(m.idx_k_norm);
@@ -1109,15 +1155,18 @@ void Engine::MqaStoreKv(const DeviceBlock& b, Session::Mqa& m, Scratch& sc,
     Mm(sc, b.mqa_proj, xa, kLdE, sc.proj, Fused::kMqaRows, rows,
        hipk::Epilogue::kStore);
   } else {
-    // Rows [kMqaK, kMqaRows) of the fused matrix: each output row's
+    // Rows [kMqaK, mqa_proj.n) of the fused matrix: each output row's
     // arithmetic does not depend on which rows a call computes.
     hipk::Q8Matrix kv = b.mqa_proj;
     kv.qs += static_cast<std::size_t>(Fused::kMqaK) * kv.ldq;
     kv.d += static_cast<std::size_t>(Fused::kMqaK) * (kv.k / 32);
-    kv.n = Fused::kMqaRows - Fused::kMqaK;
+    kv.n = b.mqa_proj.n - Fused::kMqaK;
     Mm(sc, kv, xa, kLdE, sc.proj + Fused::kMqaK, Fused::kMqaRows, rows,
        hipk::Epilogue::kStore);
   }
+  if (b.mqa_idx_k.n > 0)
+    Mm(sc, b.mqa_idx_k, xa, kLdE, sc.proj + Fused::kMqaIdxK, Fused::kMqaRows,
+       rows, hipk::Epilogue::kStore);
   const int p0 = static_cast<int>(pos0);
   hipk::StoreMqaKvIdx(st, sc.proj, Fused::kMqaRows, Fused::kMqaK, Fused::kMqaV,
                       Fused::kMqaIdxK, b.idx_k_norm, b.idx_k_norm_b,
@@ -1215,6 +1264,9 @@ void Engine::BatchMixer(const DeviceBlock& b, int il, Scratch& sc, int rows) {
   };
   Mm(sc, b.mqa_proj, sc.xa, kLdE, sc.proj, Fused::kMqaRows, rows,
      hipk::Epilogue::kStore);
+  if (b.mqa_idx_k.n > 0)
+    Mm(sc, b.mqa_idx_k, sc.xa, kLdE, sc.proj + Fused::kMqaIdxK, Fused::kMqaRows,
+       rows, hipk::Epilogue::kStore);
   bool any_sparse = false;
   for (int l = 0; l < sc.nlanes; ++l) {
     const Lane& L = sc.lanes[l];
@@ -1389,6 +1441,14 @@ void Engine::Block(Session& s, Scratch& sc, int il, int rows,
       cap.rows[k] = sc.capture_rows[k];
       cap.dst[k] = cp_conv_ + (k * gdp + ord) * kGdpConvFloats;
     }
+    const auto run_gdp_tails = [&](bool x16) {
+      if (b.gdp_tail1.n > 0)
+        MmRead(sc, b.gdp_tail1, sc.xa, x16, kLdE, sc.proj + b.gdp_tail1_off,
+               Fused::kGdpRows, rows, hipk::Epilogue::kStore);
+      if (b.gdp_tail2.n > 0)
+        MmRead(sc, b.gdp_tail2, sc.xa, x16, kLdE, sc.proj + b.gdp_tail2_off,
+               Fused::kGdpRows, rows, hipk::Epilogue::kStore);
+    };
     if (xa_f16(b)) {
       // The projection with the conv in its epilogue.
       hipk::GemmQ8GdpConv(st, b.gdp_proj,
@@ -1396,16 +1456,19 @@ void Engine::Block(Session& s, Scratch& sc, int il, int rows,
                           sc.proj, Fused::kGdpRows, b.gdp_conv, g.conv, sc.conv,
                           C::kGdpChannels, C::kGdpQ + C::kGdpK, rows,
                           sc.captures > 0 ? &cap : nullptr);
+      run_gdp_tails(true);
     } else if (sc.prefill && snap == nullptr) {
       hipk::GemmQ8GdpConv(st, b.gdp_proj, sc.xa, kLdE, sc.proj, Fused::kGdpRows,
                           b.gdp_conv, g.conv, sc.conv, C::kGdpChannels,
                           C::kGdpQ + C::kGdpK, rows,
                           sc.captures > 0 ? &cap : nullptr);
+      run_gdp_tails(false);
     } else if (sc.lanes != nullptr) {
       // Each lane's conv on its own session's history, as that session's
       // Decode or Verify of the lane's rows.
       Mm(sc, b.gdp_proj, sc.xa, kLdE, sc.proj, Fused::kGdpRows, rows,
          hipk::Epilogue::kStore);
+      run_gdp_tails(false);
       for (int l = 0; l < sc.nlanes; ++l) {
         const Lane& L = sc.lanes[l];
         const auto t = static_cast<std::size_t>(L.row0);
@@ -1420,6 +1483,7 @@ void Engine::Block(Session& s, Scratch& sc, int il, int rows,
     } else {
       Mm(sc, b.gdp_proj, sc.xa, kLdE, sc.proj, Fused::kGdpRows, rows,
          hipk::Epilogue::kStore);
+      run_gdp_tails(false);
       if (sc.captures > 0)
         hipk::GdpConvCapture(st, sc.proj, Fused::kGdpRows, g.conv,
                              C::kGdpChannels, cap);

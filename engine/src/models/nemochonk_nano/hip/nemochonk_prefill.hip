@@ -86,6 +86,25 @@ __device__ __forceinline__ v16h Q8ToHalf(uint4 q) {
   return __builtin_bit_cast(v16h, r) - static_cast<_Float16>(1152.0f);
 }
 
+__device__ __forceinline__ std::uint32_t Iq4NlLookup4(std::uint32_t nibbles) {
+  constexpr std::uint32_t kT0 = 0xBFAD9881u;  // entries 0..3
+  constexpr std::uint32_t kT1 = 0xF6EADDCFu;  // entries 4..7
+  constexpr std::uint32_t kT2 = 0x26190D01u;  // entries 8..11
+  constexpr std::uint32_t kT3 = 0x71594535u;  // entries 12..15
+  const std::uint32_t idx = nibbles & 0x07070707u;
+  const std::uint32_t lo = __builtin_amdgcn_perm(kT1, kT0, idx);
+  const std::uint32_t hi = __builtin_amdgcn_perm(kT3, kT2, idx);
+  const std::uint32_t sel = ((nibbles & 0x08080808u) >> 3) * 0xFFu;
+  return (lo & ~sel) | (hi & sel);
+}
+
+__device__ __forceinline__ uint4 UnpackIq4Nl16U(uint2 p) {
+  return make_uint4(Iq4NlLookup4(p.x & 0x0F0F0F0Fu),
+                    Iq4NlLookup4((p.x >> 4) & 0x0F0F0F0Fu),
+                    Iq4NlLookup4(p.y & 0x0F0F0F0Fu),
+                    Iq4NlLookup4((p.y >> 4) & 0x0F0F0F0Fu));
+}
+
 /// 16 MXFP4 nibbles (the low or high nibbles of a block's 16 bytes) -> the
 /// exact F16 kvalues {0, 1, 2, 3, 4, 6, 8, 12} with sign; every value's low
 /// byte is zero, so a byte table gives the high byte. Zero stays +0.
@@ -180,7 +199,8 @@ struct GemmArgs {
   int in_div;
   // Dense: token tiles per panel (see GemmQ8Kernel).
   int panel;
-  int xh;  // dense Reg-W: x holds F16 values (the F32 ones rounded once)
+  int xh;      // dense Reg-W: x holds F16 values (the F32 ones rounded once)
+  int iq4_nl;  // dense Q8Matrix holds repacked IQ4_NL nibbles
   // GemmQ8GdpConv: conv weights [cch][4], conv_out [rows][cch], columns
   // below cnorm L2-normalized per 128.
   const float* cw;
@@ -224,7 +244,8 @@ struct Cfg {
 /// One (token tile, row tile) of `count` tokens from `start`, weight rows
 /// from row0. NA of the
 /// wave's TM token fragments hold tokens (0: the wave only stages data).
-template<bool Split, int WM, int TM, int TN, int KC, int NW, int NA>
+template<bool Split, int WM, int TM, int TN, int KC, int NW, int NA,
+         bool Iq4Nl = false>
 __device__ __forceinline__ void Tile(const GemmArgs& g,
                                      const std::uint8_t* __restrict__ wq,
                                      const std::uint8_t* __restrict__ ws,
@@ -256,7 +277,7 @@ __device__ __forceinline__ void Tile(const GemmArgs& g,
     const int u = tid + p * C::kThreads;
     const int lr = u / (C::kWRow / 16), part = u % (C::kWRow / 16);
     const std::size_t row = min(row0 + lr, g.n - 1);
-    wsrc[p] = wq + row * g.ldq + part * 16;
+    wsrc[p] = wq + row * g.ldq + part * (Iq4Nl ? 8 : 16);
     wofs[p] = C::kWOff + (lr * kLdsStride + part * 16) * 2;
   }
   const bool has_scale = tid < C::kBn;
@@ -270,7 +291,7 @@ __device__ __forceinline__ void Tile(const GemmArgs& g,
   // one stage ahead and issued first, so the wait before staging stage c + 1
   // leaves the younger weight loads in flight.
   struct StagedW {
-    uint4 w[C::kPw];
+    std::conditional_t<Iq4Nl, uint2, uint4> w[C::kPw];
     unsigned s;
   };
   struct StagedA {
@@ -278,8 +299,13 @@ __device__ __forceinline__ void Tile(const GemmArgs& g,
   };
   const auto load_w = [&](int c, StagedW& st) {
 #pragma unroll
-    for (int p = 0; p < C::kPw; ++p)
-      st.w[p] = *reinterpret_cast<const uint4*>(wsrc[p] + c * C::kWRow);
+    for (int p = 0; p < C::kPw; ++p) {
+      if constexpr (Iq4Nl)
+        st.w[p] =
+            *reinterpret_cast<const uint2*>(wsrc[p] + c * (C::kWRow / 2));
+      else
+        st.w[p] = *reinterpret_cast<const uint4*>(wsrc[p] + c * C::kWRow);
+    }
     if (has_scale) {
       if constexpr (C::kBlocks == 2)
         st.s = *reinterpret_cast<const unsigned*>(ssrc + c * 4);
@@ -295,8 +321,13 @@ __device__ __forceinline__ void Tile(const GemmArgs& g,
   const auto store = [&](int buf, const StagedW& st, const StagedA& sa) {
     std::uint8_t* base = lds + buf * C::kStage;
 #pragma unroll
-    for (int p = 0; p < C::kPw; ++p)
-      *reinterpret_cast<v16h_a16*>(base + wofs[p]) = Q8ToHalf(st.w[p]);
+    for (int p = 0; p < C::kPw; ++p) {
+      if constexpr (Iq4Nl)
+        *reinterpret_cast<v16h_a16*>(base + wofs[p]) =
+            Q8ToHalf(UnpackIq4Nl16U(st.w[p]));
+      else
+        *reinterpret_cast<v16h_a16*>(base + wofs[p]) = Q8ToHalf(st.w[p]);
+    }
     if (has_scale) {
       float* sp = reinterpret_cast<float*>(base + C::kSOff) + tid * C::kBlocks;
 #pragma unroll
@@ -431,19 +462,21 @@ __device__ __forceinline__ void Tile(const GemmArgs& g,
 /// Picks the wave's body by how many of its token fragments hold tokens
 /// (wave-uniform; every body stages the same data and meets the same
 /// barriers).
-template<bool Split, int WM, int TM, int TN, int KC, int NW>
+template<bool Split, int WM, int TM, int TN, int KC, int NW, bool Iq4Nl = false>
 __device__ __forceinline__ void Dispatch(const GemmArgs& g, int row0, int start,
                                          int count, std::uint8_t* lds) {
   const int wm = (threadIdx.x / kWave) / Cfg<Split, WM, TM, TN, KC, NW>::kWn;
   const int na = min(TM, max(0, (count - wm * 16 * TM + 15) / 16));
   if (na <= 0)
-    Tile<Split, WM, TM, TN, KC, NW, 0>(g, g.wq, g.ws, row0, start, count, lds);
+    Tile<Split, WM, TM, TN, KC, NW, 0, Iq4Nl>(g, g.wq, g.ws, row0, start, count,
+                                              lds);
   else if (na == 1)
-    Tile<Split, WM, TM, TN, KC, NW, 1>(g, g.wq, g.ws, row0, start, count, lds);
+    Tile<Split, WM, TM, TN, KC, NW, 1, Iq4Nl>(g, g.wq, g.ws, row0, start, count,
+                                              lds);
   else if constexpr (TM >= 2) {
     if (na == 2)
-      Tile<Split, WM, TM, TN, KC, NW, 2>(g, g.wq, g.ws, row0, start, count,
-                                         lds);
+      Tile<Split, WM, TM, TN, KC, NW, 2, Iq4Nl>(g, g.wq, g.ws, row0, start,
+                                                count, lds);
   }
   static_assert(TM <= 2, "fragment-count dispatch");
 }
@@ -465,14 +498,14 @@ __device__ __forceinline__ int2 PanelTile(const GemmArgs& g, int bm, int bn) {
 /// rows in L2) and the panel sweeps all row tiles before the next, so the
 /// panel's activations stay MALL resident instead of being re-streamed per
 /// row tile. The order changes no value.
-template<bool Split, int WM, int TM, int TN, int KC, int NW>
+template<bool Split, int WM, int TM, int TN, int KC, int NW, bool Iq4Nl = false>
 __global__ __launch_bounds__(NW* kWave) void GemmQ8Kernel(GemmArgs g) {
   using C = Cfg<Split, WM, TM, TN, KC, NW>;
   __shared__ __attribute__((aligned(16))) std::uint8_t lds[C::kLds];
   const int2 tile = PanelTile(g, C::kBm, C::kBn);
   const int t0 = tile.x, r0 = tile.y;
   const int count = min(C::kBm, g.rows - t0);
-  Dispatch<Split, WM, TM, TN, KC, NW>(g, r0, t0, count, lds);
+  Dispatch<Split, WM, TM, TN, KC, NW, Iq4Nl>(g, r0, t0, count, lds);
 }
 
 /// GemmQ8GdpConv's epilogue for a tile of conv channels (whole 256-channel
@@ -708,7 +741,7 @@ __global__ __launch_bounds__(256) void GdpConvHistFromKernel(
 /// is unrolled without per-fragment branches. The per-output arithmetic is
 /// GemmQ8Kernel's (verified byte-identical), so values do not change.
 template<int TMW, int TN, int NW, int NA, bool Occ1 = false, bool XH = false,
-         bool Conv = false, bool YH = false>
+         bool Conv = false, bool YH = false, bool Iq4Nl = false>
 __global__ __launch_bounds__(NW* kWave) void GemmQ8RegWKernel(GemmArgs g) {
   // YH: y holds F16 (ldy halves), each value stored once rounded (kStore).
   static_assert(!(YH && Conv), "F16 output: plain epilogue");
@@ -746,16 +779,20 @@ __global__ __launch_bounds__(NW* kWave) void GemmQ8RegWKernel(GemmArgs g) {
     sr[j] = row * kb;
   }
   struct WB {
-    uint4 q[TN][2];
+    uint4 q[TN][Iq4Nl ? 1 : 2];
     unsigned short s[TN];
   };
   const auto load_w = [&](int b, WB& w) {
     b = min(b, kb - 1);  // unconditional loads (see Tile)
 #pragma unroll
     for (int j = 0; j < TN; ++j) {
-      const uint4* q = reinterpret_cast<const uint4*>(g.wq + wr[j] + b * 32);
-      w.q[j][0] = q[0];
-      w.q[j][1] = q[1];
+      if constexpr (Iq4Nl) {
+        w.q[j][0] = *reinterpret_cast<const uint4*>(g.wq + wr[j] + b * 16);
+      } else {
+        const uint4* q = reinterpret_cast<const uint4*>(g.wq + wr[j] + b * 32);
+        w.q[j][0] = q[0];
+        w.q[j][1] = q[1];
+      }
       w.s[j] = reinterpret_cast<const unsigned short*>(g.ws)[sr[j] + b];
     }
   };
@@ -800,8 +837,14 @@ __global__ __launch_bounds__(NW* kWave) void GemmQ8RegWKernel(GemmArgs g) {
     for (int j = 0; j < TN; ++j) {
       const _Float16 d = static_cast<_Float16>(__ushort_as_half(w.s[j]));
       const v16h dv = {d, d, d, d, d, d, d, d, d, d, d, d, d, d, d, d};
-      b0[j].v = Q8ToHalf(w.q[j][0]) * dv;
-      b1[j].v = Q8ToHalf(w.q[j][1]) * dv;
+      if constexpr (Iq4Nl) {
+        const uint4 pk = w.q[j][0];
+        b0[j].v = Q8ToHalf(UnpackIq4Nl16U(make_uint2(pk.x, pk.y))) * dv;
+        b1[j].v = Q8ToHalf(UnpackIq4Nl16U(make_uint2(pk.z, pk.w))) * dv;
+      } else {
+        b0[j].v = Q8ToHalf(w.q[j][0]) * dv;
+        b1[j].v = Q8ToHalf(w.q[j][1]) * dv;
+      }
     }
     // Fragments in pairs: their A loads issue together and their WMMA
     // chains interleave (the latency of one hides behind the other).
@@ -1879,7 +1922,12 @@ void LaunchQ8(hipStream_t s, const GemmArgs& g) {
   GemmArgs a = g;
   a.panel = PanelTiles(g, C::kBm);
   const int blocks = Blocks(g.rows, C::kBm) * Blocks(g.n, C::kBn);
-  GemmQ8Kernel<Split, WM, TM, TN, KC, NW><<<blocks, C::kThreads, 0, s>>>(a);
+  if (g.iq4_nl)
+    GemmQ8Kernel<Split, WM, TM, TN, KC, NW, true><<<blocks, C::kThreads, 0, s>>>(
+        a);
+  else
+    GemmQ8Kernel<Split, WM, TM, TN, KC, NW, false>
+        <<<blocks, C::kThreads, 0, s>>>(a);
 }
 
 /// One block per WGP instead of two for long K (6144 and up measured
@@ -1903,14 +1951,15 @@ bool OneBlockPerWgp(int k, int blocks) {
 }
 
 template<int TMW, int TN, int NW, bool XH, bool Conv = false, bool YH = false,
-         int NA = TMW>
+         bool Iq4Nl = false, int NA = TMW>
 void LaunchQ8RegWTail(hipStream_t s, const GemmArgs& g, int na) {
   if constexpr (NA > 0) {
     if (na != NA)
-      return LaunchQ8RegWTail<TMW, TN, NW, XH, Conv, YH, NA - 1>(s, g, na);
+      return LaunchQ8RegWTail<TMW, TN, NW, XH, Conv, YH, Iq4Nl, NA - 1>(s, g,
+                                                                        na);
     GemmArgs a = g;
     a.panel = 1;
-    GemmQ8RegWKernel<TMW, TN, NW, NA, false, XH, Conv, YH>
+    GemmQ8RegWKernel<TMW, TN, NW, NA, false, XH, Conv, YH, Iq4Nl>
         <<<Blocks(g.n, NW * 16 * TN), NW * kWave, 0, s>>>(a);
   }
 }
@@ -1928,12 +1977,21 @@ void LaunchQ8RegWX(hipStream_t s, const GemmArgs& g) {
     a.rows = full * kBm;
     a.panel = PanelTiles(a, kBm);
     // Long K: one block per WGP.
-    if (OneBlockPerWgp(g.k, full * Blocks(g.n, kBn)))
-      GemmQ8RegWKernel<TMW, TN, NW, TMW, true, XH, Conv, YH>
-          <<<full * Blocks(g.n, kBn), NW * kWave, 0, s>>>(a);
-    else
-      GemmQ8RegWKernel<TMW, TN, NW, TMW, false, XH, Conv, YH>
-          <<<full * Blocks(g.n, kBn), NW * kWave, 0, s>>>(a);
+    if (OneBlockPerWgp(g.k, full * Blocks(g.n, kBn))) {
+      if (g.iq4_nl)
+        GemmQ8RegWKernel<TMW, TN, NW, TMW, true, XH, Conv, YH, true>
+            <<<full * Blocks(g.n, kBn), NW * kWave, 0, s>>>(a);
+      else
+        GemmQ8RegWKernel<TMW, TN, NW, TMW, true, XH, Conv, YH, false>
+            <<<full * Blocks(g.n, kBn), NW * kWave, 0, s>>>(a);
+    } else {
+      if (g.iq4_nl)
+        GemmQ8RegWKernel<TMW, TN, NW, TMW, false, XH, Conv, YH, true>
+            <<<full * Blocks(g.n, kBn), NW * kWave, 0, s>>>(a);
+      else
+        GemmQ8RegWKernel<TMW, TN, NW, TMW, false, XH, Conv, YH, false>
+            <<<full * Blocks(g.n, kBn), NW * kWave, 0, s>>>(a);
+    }
   }
   if (rem > 0) {
     GemmArgs a = g;
@@ -1952,7 +2010,10 @@ void LaunchQ8RegWX(hipStream_t s, const GemmArgs& g) {
       a.cout += off * g.cch;
     a.row0 += static_cast<int>(off);
     a.rows = rem;
-    LaunchQ8RegWTail<TMW, TN, NW, XH, Conv, YH>(s, a, Blocks(rem, 16));
+    if (g.iq4_nl)
+      LaunchQ8RegWTail<TMW, TN, NW, XH, Conv, YH, true>(s, a, Blocks(rem, 16));
+    else
+      LaunchQ8RegWTail<TMW, TN, NW, XH, Conv, YH, false>(s, a, Blocks(rem, 16));
   }
 }
 
@@ -2516,6 +2577,7 @@ void GemmQ8(hipStream_t s, const Q8Matrix& w, const float* x, int ldx, float* y,
   g.n = w.n;
   g.k = w.k;
   g.ldq = w.ldq;
+  g.iq4_nl = w.iq4_nl ? 1 : 0;
   g.x = x;
   g.ldx = ldx;
   g.y = y;
@@ -2543,6 +2605,7 @@ void GdpConvGemm(hipStream_t s, const Q8Matrix& w, const void* x, bool xh,
   g.n = w.n;
   g.k = w.k;
   g.ldq = w.ldq;
+  g.iq4_nl = w.iq4_nl ? 1 : 0;
   g.x = static_cast<const float*>(x);
   g.xh = xh ? 1 : 0;
   g.ldx = ldx;
@@ -2600,6 +2663,7 @@ void GemmQ8(hipStream_t s, const Q8Matrix& w, const float* x, int ldx,
   g.n = w.n;
   g.k = w.k;
   g.ldq = w.ldq;
+  g.iq4_nl = w.iq4_nl ? 1 : 0;
   g.x = x;
   g.ldx = ldx;
   g.y = reinterpret_cast<float*>(y);
@@ -2619,6 +2683,7 @@ void GemmQ8(hipStream_t s, const Q8Matrix& w, const _Float16* x, int ldx,
   g.n = w.n;
   g.k = w.k;
   g.ldq = w.ldq;
+  g.iq4_nl = w.iq4_nl ? 1 : 0;
   g.x = reinterpret_cast<const float*>(x);
   g.xh = 1;
   g.ldx = ldx;
@@ -2639,6 +2704,7 @@ void GemmQ8(hipStream_t s, const Q8Matrix& w, const _Float16* x, int ldx,
   g.n = w.n;
   g.k = w.k;
   g.ldq = w.ldq;
+  g.iq4_nl = w.iq4_nl ? 1 : 0;
   g.x = reinterpret_cast<const float*>(x);
   g.xh = 1;
   g.ldx = ldx;

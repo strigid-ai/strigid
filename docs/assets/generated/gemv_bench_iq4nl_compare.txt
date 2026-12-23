@@ -1,0 +1,63 @@
+IQ4_NL GPU self-check (GemvQ8 + GemmQ8 kF16/kF16x2/F16xF16): PASS
+=== Q8_0 (8.50 bpw) ===
+gdp_proj     Q8_0   n= 18528 k= 3072 rows= 1    269.7 us  224.2 GB/s
+gdp_proj     Q8_0   n= 18528 k= 3072 rows= 3    263.6 us  229.4 GB/s
+gdp_qkvg     Q8_0   n= 18432 k= 3072 rows= 1    268.1 us  224.4 GB/s
+gdp_qkvg     Q8_0   n= 18432 k= 3072 rows= 3    262.5 us  229.2 GB/s
+gdp_gate     Q8_0   n=  1536 k= 3072 rows= 1     26.6 us  188.7 GB/s
+gdp_gate     Q8_0   n=  1536 k= 3072 rows= 3     28.8 us  173.8 GB/s
+gdp_out      Q8_0   n=  3072 k= 1536 rows= 1     23.9 us  209.6 GB/s
+gdp_out      Q8_0   n=  3072 k= 1536 rows= 3     24.8 us  202.2 GB/s
+mqa_proj     Q8_0   n=  4736 k= 3072 rows= 1     74.9 us  206.3 GB/s
+mqa_proj     Q8_0   n=  4736 k= 3072 rows= 3     75.6 us  204.6 GB/s
+mqa_out      Q8_0   n=  3072 k= 4096 rows= 1     60.2 us  222.1 GB/s
+mqa_out      Q8_0   n=  3072 k= 4096 rows= 3     68.2 us  196.0 GB/s
+dense_up     Q8_0   n= 12288 k= 3072 rows= 1    182.1 us  220.2 GB/s
+dense_up     Q8_0   n= 12288 k= 3072 rows= 3    177.8 us  225.6 GB/s
+dense_down   Q8_0   n=  3072 k=12288 rows= 1    185.7 us  215.9 GB/s
+dense_down   Q8_0   n=  3072 k=12288 rows= 3    177.7 us  225.8 GB/s
+up_shexp     Q8_0   n=  4096 k= 3072 rows= 1     61.8 us  216.4 GB/s
+up_shexp     Q8_0   n=  4096 k= 3072 rows= 3     65.0 us  205.8 GB/s
+down_shexp   Q8_0   n=  3072 k= 4096 rows= 1     60.1 us  222.5 GB/s
+down_shexp   Q8_0   n=  3072 k= 4096 rows= 3     67.2 us  198.8 GB/s
+latent_down  Q8_0   n=   768 k= 3072 rows= 1     13.5 us  185.4 GB/s
+latent_down  Q8_0   n=   768 k= 3072 rows= 3     14.2 us  176.1 GB/s
+latent_up    Q8_0   n=  3072 k=  768 rows= 1     13.4 us  187.1 GB/s
+latent_up    Q8_0   n=  3072 k=  768 rows= 3     14.4 us  173.7 GB/s
+idx_q_b      Q8_0   n=   512 k= 3072 rows= 1      9.5 us  175.4 GB/s
+idx_q_b      Q8_0   n=   512 k= 3072 rows= 3     10.7 us  156.9 GB/s
+eh_proj      Q8_0   n=  3072 k= 6144 rows= 1     98.9 us  202.7 GB/s
+eh_proj      Q8_0   n=  3072 k= 6144 rows= 3     92.9 us  215.9 GB/s
+head         Q8_0   n=262144 k= 3072 rows= 1   3658.9 us  233.9 GB/s
+head         Q8_0   n=262144 k= 3072 rows= 3   3607.0 us  237.2 GB/s
+=== IQ4_NL (4.50 bpw) ===
+gdp_proj     IQ4_NL n= 18528 k= 3072 rows= 1    145.1 us  220.6 GB/s
+gdp_proj     IQ4_NL n= 18528 k= 3072 rows= 3    147.8 us  216.6 GB/s
+gdp_qkvg     IQ4_NL n= 18432 k= 3072 rows= 1    143.8 us  221.5 GB/s
+gdp_qkvg     IQ4_NL n= 18432 k= 3072 rows= 3    146.9 us  216.8 GB/s
+gdp_gate     IQ4_NL n=  1536 k= 3072 rows= 1     15.8 us  167.7 GB/s
+gdp_gate     IQ4_NL n=  1536 k= 3072 rows= 3     18.7 us  141.8 GB/s
+gdp_out      IQ4_NL n=  3072 k= 1536 rows= 1     14.4 us  184.7 GB/s
+gdp_out      IQ4_NL n=  3072 k= 1536 rows= 3     15.8 us  168.4 GB/s
+mqa_proj     IQ4_NL n=  4736 k= 3072 rows= 1     39.0 us  209.6 GB/s
+mqa_proj     IQ4_NL n=  4736 k= 3072 rows= 3     41.7 us  196.3 GB/s
+mqa_out      IQ4_NL n=  3072 k= 4096 rows= 1     34.1 us  207.5 GB/s
+mqa_out      IQ4_NL n=  3072 k= 4096 rows= 3     38.2 us  185.5 GB/s
+dense_up     IQ4_NL n= 12288 k= 3072 rows= 1     99.2 us  214.1 GB/s
+dense_up     IQ4_NL n= 12288 k= 3072 rows= 3    100.9 us  210.4 GB/s
+dense_down   IQ4_NL n=  3072 k=12288 rows= 1    102.6 us  207.0 GB/s
+dense_down   IQ4_NL n=  3072 k=12288 rows= 3    106.7 us  198.9 GB/s
+up_shexp     IQ4_NL n=  4096 k= 3072 rows= 1     35.2 us  201.3 GB/s
+up_shexp     IQ4_NL n=  4096 k= 3072 rows= 3     38.0 us  186.3 GB/s
+down_shexp   IQ4_NL n=  3072 k= 4096 rows= 1     34.1 us  207.5 GB/s
+down_shexp   IQ4_NL n=  3072 k= 4096 rows= 3     38.0 us  186.3 GB/s
+latent_down  IQ4_NL n=   768 k= 3072 rows= 1      8.5 us  156.1 GB/s
+latent_down  IQ4_NL n=   768 k= 3072 rows= 3      9.9 us  133.6 GB/s
+latent_up    IQ4_NL n=  3072 k=  768 rows= 1      9.9 us  133.9 GB/s
+latent_up    IQ4_NL n=  3072 k=  768 rows= 3     11.3 us  117.7 GB/s
+idx_q_b      IQ4_NL n=   512 k= 3072 rows= 1      6.9 us  128.8 GB/s
+idx_q_b      IQ4_NL n=   512 k= 3072 rows= 3      8.5 us  103.6 GB/s
+eh_proj      IQ4_NL n=  3072 k= 6144 rows= 1     52.6 us  202.0 GB/s
+eh_proj      IQ4_NL n=  3072 k= 6144 rows= 3     53.7 us  197.6 GB/s
+head         IQ4_NL n=262144 k= 3072 rows= 1   1921.5 us  235.7 GB/s
+head         IQ4_NL n=262144 k= 3072 rows= 3   1942.8 us  233.2 GB/s

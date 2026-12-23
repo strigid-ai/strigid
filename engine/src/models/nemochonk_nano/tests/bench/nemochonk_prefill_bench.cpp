@@ -125,7 +125,7 @@ DevQ8 MakeQ8(int n, int k, std::uint64_t seed) {
   for (auto& d : hd)
     d = HalfBits(base * (0.5f + r.Uniform()));
   HIPC(hipMemcpy(q.d, hd.data(), hd.size() * 2, hipMemcpyHostToDevice));
-  q.m = {q.qs, q.d, n, k, ldq};
+  q.m = {q.qs, q.d, n, k, ldq, false};
   return q;
 }
 

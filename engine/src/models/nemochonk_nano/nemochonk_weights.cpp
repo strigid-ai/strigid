@@ -22,6 +22,13 @@ public:
   /// innermost first; trailing 1s in the file are ignored).
   Tensor Get(const std::string& name, GgmlType type,
              std::initializer_list<std::uint64_t> dims, bool optional = false) {
+    return GetAny(name, {type}, dims, optional);
+  }
+
+  /// Binds `name` whose storage type is any of `types`.
+  Tensor GetAny(const std::string& name, std::initializer_list<GgmlType> types,
+                std::initializer_list<std::uint64_t> dims,
+                bool optional = false) {
     if (!ok_)
       return nullptr;
     const auto* t = r_.FindTensor(name);
@@ -30,9 +37,16 @@ public:
         Fail("missing tensor " + name);
       return nullptr;
     }
-    if (t->type != type)
+    if (std::find(types.begin(), types.end(), t->type) == types.end()) {
+      std::string exp;
+      for (auto it = types.begin(); it != types.end(); ++it) {
+        if (it != types.begin())
+          exp += " or ";
+        exp += std::string(core::ToString(*it));
+      }
       return Fail(name + " is " + std::string(core::ToString(t->type)) +
-                  ", expected " + std::string(core::ToString(type)));
+                  ", expected " + exp);
+    }
     std::vector<std::uint64_t> d(t->dimensions);
     while (d.size() > dims.size() && d.back() == 1)
       d.pop_back();
@@ -41,6 +55,12 @@ public:
     if (!t->sized || t->data == nullptr)
       return Fail(name + " has no data");
     return t;
+  }
+
+  void RequireSameType(Tensor a, Tensor b, const std::string& ctx) {
+    if (ok_ && a != nullptr && b != nullptr && a->type != b->type)
+      (void)Fail(ctx + " mixes " + std::string(core::ToString(a->type)) +
+                 " and " + std::string(core::ToString(b->type)));
   }
 
 private:
@@ -57,6 +77,7 @@ private:
 };
 
 constexpr auto kQ8 = GgmlType::kQ8_0;
+constexpr auto kIq4 = GgmlType::kIQ4_NL;
 constexpr auto kF32 = GgmlType::kF32;
 constexpr auto kMx = GgmlType::kMXFP4;
 using C = Config;
@@ -73,11 +94,23 @@ void BindHc(Binder& b, std::uint32_t il, std::string_view stem, HcWeights* hc) {
       b.Get(N(il, "hc_" + s + "_mix.weight"), kF32, {C::kStreams, C::kStreams});
 }
 
-void BindMqa(Binder& b, std::uint32_t il, MqaWeights* m) {
-  m->q = b.Get(N(il, "attn_q.weight"), kQ8, {C::kEmbd, C::kQ});
-  m->k = b.Get(N(il, "attn_k.weight"), kQ8, {C::kEmbd, C::kHeadDim});
-  m->v = b.Get(N(il, "attn_v.weight"), kQ8, {C::kEmbd, C::kHeadDim});
-  m->out = b.Get(N(il, "attn_output.weight"), kQ8, {C::kQ, C::kEmbd});
+void BindMqa(Binder& b, std::uint32_t il, bool mtp, MqaWeights* m) {
+  if (mtp) {
+    m->q = b.Get(N(il, "attn_q.weight"), kQ8, {C::kEmbd, C::kQ});
+    m->k = b.Get(N(il, "attn_k.weight"), kQ8, {C::kEmbd, C::kHeadDim});
+    m->v = b.Get(N(il, "attn_v.weight"), kQ8, {C::kEmbd, C::kHeadDim});
+    m->out = b.Get(N(il, "attn_output.weight"), kQ8, {C::kQ, C::kEmbd});
+  } else {
+    m->q = b.GetAny(N(il, "attn_q.weight"), {kQ8, kIq4}, {C::kEmbd, C::kQ});
+    m->k =
+        b.GetAny(N(il, "attn_k.weight"), {kQ8, kIq4}, {C::kEmbd, C::kHeadDim});
+    m->v =
+        b.GetAny(N(il, "attn_v.weight"), {kQ8, kIq4}, {C::kEmbd, C::kHeadDim});
+    b.RequireSameType(m->q, m->k, N(il, "attn_q/k"));
+    b.RequireSameType(m->q, m->v, N(il, "attn_q/v"));
+    m->out =
+        b.GetAny(N(il, "attn_output.weight"), {kQ8, kIq4}, {C::kQ, C::kEmbd});
+  }
   m->idx_k = b.Get(N(il, "indexer.attn_k.weight"), kQ8, {C::kEmbd, C::kIdxDim});
   m->idx_q_b = b.Get(N(il, "indexer.attn_q_b.weight"), kQ8,
                      {C::kEmbd, C::kIdxDim * C::kIdxHeads});
@@ -90,11 +123,15 @@ void BindMqa(Binder& b, std::uint32_t il, MqaWeights* m) {
 }
 
 void BindGdp(Binder& b, std::uint32_t il, GdpWeights* g) {
-  g->q = b.Get(N(il, "attn_q.weight"), kQ8, {C::kEmbd, C::kGdpQ});
-  g->k = b.Get(N(il, "attn_k.weight"), kQ8, {C::kEmbd, C::kGdpK});
-  g->v = b.Get(N(il, "attn_v.weight"), kQ8, {C::kEmbd, C::kGdpV});
-  g->gate = b.Get(N(il, "attn_gate.weight"), kQ8, {C::kEmbd, C::kGdpInner});
-  g->out = b.Get(N(il, "attn_output.weight"), kQ8, {C::kGdpInner, C::kEmbd});
+  g->q = b.GetAny(N(il, "attn_q.weight"), {kQ8, kIq4}, {C::kEmbd, C::kGdpQ});
+  g->k = b.GetAny(N(il, "attn_k.weight"), {kQ8, kIq4}, {C::kEmbd, C::kGdpK});
+  g->v = b.GetAny(N(il, "attn_v.weight"), {kQ8, kIq4}, {C::kEmbd, C::kGdpV});
+  b.RequireSameType(g->q, g->k, N(il, "attn_q/k"));
+  b.RequireSameType(g->q, g->v, N(il, "attn_q/v"));
+  g->gate = b.GetAny(N(il, "attn_gate.weight"), {kQ8, kIq4},
+                     {C::kEmbd, C::kGdpInner});
+  g->out = b.GetAny(N(il, "attn_output.weight"), {kQ8, kIq4},
+                    {C::kGdpInner, C::kEmbd});
   g->alpha = b.Get(N(il, "ssm_alpha.weight"), kQ8, {C::kEmbd, C::kGdpHeads});
   g->beta = b.Get(N(il, "ssm_beta.weight"), kQ8, {C::kEmbd, C::kGdpBeta});
   g->conv =
@@ -104,7 +141,7 @@ void BindGdp(Binder& b, std::uint32_t il, GdpWeights* g) {
   g->norm = b.Get(N(il, "ssm_norm.weight"), kF32, {C::kGdpInner});
 }
 
-void BindMoe(Binder& b, std::uint32_t il, bool /*mtp*/, MoeWeights* m) {
+void BindMoe(Binder& b, std::uint32_t il, bool mtp, MoeWeights* m) {
   m->router =
       b.Get(N(il, "ffn_gate_inp.weight"), kF32, {C::kEmbd, C::kExperts});
   m->router_bias = b.Get(N(il, "exp_probs_b.bias"), kF32, {C::kExperts});
@@ -120,8 +157,12 @@ void BindMoe(Binder& b, std::uint32_t il, bool /*mtp*/, MoeWeights* m) {
                      {C::kLatent, C::kExpertFf, C::kExperts});
   m->down_exps = b.Get(N(il, "ffn_down_exps.weight"), kMx,
                        {C::kExpertFf, C::kLatent, C::kExperts});
-  m->up_shexp =
-      b.Get(N(il, "ffn_up_shexp.weight"), kQ8, {C::kEmbd, C::kExpertFf});
+  if (mtp)
+    m->up_shexp =
+        b.Get(N(il, "ffn_up_shexp.weight"), kQ8, {C::kEmbd, C::kExpertFf});
+  else
+    m->up_shexp = b.GetAny(N(il, "ffn_up_shexp.weight"), {kQ8, kIq4},
+                           {C::kEmbd, C::kExpertFf});
   m->down_shexp =
       b.Get(N(il, "ffn_down_shexp.weight"), kQ8, {C::kExpertFf, C::kEmbd});
 }
@@ -147,13 +188,14 @@ std::optional<TrunkWeights> TrunkWeights::Bind(const core::GgufReader& reader,
     if (bw.kind.mixer == Mixer::kGdp)
       BindGdp(b, il, &bw.gdp);
     else
-      BindMqa(b, il, &bw.mqa);
+      BindMqa(b, il, false, &bw.mqa);
     if (bw.kind.ffn == Ffn::kNone)
       continue;
     bw.ffn_norm = b.Get(N(il, "ffn_norm.weight"), kF32, {C::kEmbd});
     BindHc(b, il, "ffn", &bw.hc_ffn);
     if (bw.kind.ffn == Ffn::kDense) {
-      bw.dense.up = b.Get(N(il, "ffn_up.weight"), kQ8, {C::kEmbd, C::kDenseFf});
+      bw.dense.up =
+          b.GetAny(N(il, "ffn_up.weight"), {kQ8, kIq4}, {C::kEmbd, C::kDenseFf});
       bw.dense.down =
           b.Get(N(il, "ffn_down.weight"), kQ8, {C::kDenseFf, C::kEmbd});
     } else {
@@ -182,7 +224,7 @@ std::optional<MtpWeights> MtpWeights::Bind(const core::GgufReader& reader,
       b.Get(N(il, "nextn.shared_head_norm.weight"), kF32, {C::kEmbd});
   w.block.kind = {Mixer::kMqa, Ffn::kMoe};
   w.block.attn_norm = b.Get(N(il, "attn_norm.weight"), kF32, {C::kEmbd});
-  BindMqa(b, il, &w.block.mqa);
+  BindMqa(b, il, true, &w.block.mqa);
   w.block.ffn_norm = b.Get(N(il, "ffn_norm.weight"), kF32, {C::kEmbd});
   BindMoe(b, il, true, &w.block.moe);
   if (!b.ok())
