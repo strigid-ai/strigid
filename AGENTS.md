@@ -14,11 +14,12 @@ All human contributors and coding agents working in this repository MUST follow 
 ## 2. Unified-memory safety & testing boundaries on Strix Halo (`gfx1151`)
 
 - **6 GiB host memory floor:** Never start a benchmark, weight load, or co-resident image-generation worker on a unified-memory Strix Halo host unless `/proc/meminfo` `MemAvailable` remains at least **6 GiB** above exhaustion. Cap container builds with `--memory=32g` when building alongside a live engine.
-- **Gufo CI checks:** Before opening a PR or building a release image, run `strigid_core_tests` and all static checks under `engine/tools/ci/check-{extension-isolation,extension-api,source-layout,rust-abi,rust-workspace}.py`.
+- **Gufo & infographic CI checks:** Before opening or updating a PR, run `strigid_core_tests`, `python3 tools/check-infographic-sync.py --require-pr-update --base origin/main`, and all static checks under `engine/tools/ci/check-{extension-isolation,extension-api,source-layout,rust-abi,rust-workspace}.py`.
+- **Mandatory infographic update on EVERY PR:** Every pull request MUST update [`docs/assets/images/src/strigid-infographic.html`](docs/assets/images/src/strigid-infographic.html) and re-render [`docs/assets/images/strigid-infographic.png`](docs/assets/images/strigid-infographic.png) via `uv run --with playwright python3 tools/render-infographics.py` (plus [`docs/assets/images/src/strigid-v050-gains.html`](docs/assets/images/src/strigid-v050-gains.html) or a new `strigid-vXYZ-gains.html` banner whenever benchmark numbers or release versions change). Run `./tools/install-git-hooks.sh` once per clone so `.git/hooks/pre-push` mechanically blocks pushing any PR branch where `tools/check-infographic-sync.py --require-pr-update --base origin/main` fails (`strigid-infographic.png` missing from the PR diff or out of sync with its HTML source or `engine/flake.nix` `releaseVersion`).
 - **No secrets in git:** Never place API keys, tokens, or private host addresses in files, commits, tests, or logs.
 
 ## 3. Documentation & repository layout
 
 - All markdown documentation lives in `docs/` and MUST be linked in [`docs/index.md`](docs/index.md). The only markdown files in the repository root are `README.md` and `AGENTS.md`.
-- Collected upstream specs/configs go in `docs/assets/reference/`; benchmark outputs/summaries go in `docs/assets/generated/`; diagrams go in `docs/assets/images/`.
+- Collected upstream specs/configs go in `docs/assets/reference/`; benchmark outputs/summaries go in `docs/assets/generated/`; rendered diagrams/infographics go in `docs/assets/images/` with their canonical editable HTML sources in `docs/assets/images/src/`.
 - Build artefacts (`target/`, `build/`, `.build/`) and model weights stay gitignored outside `docs/`.

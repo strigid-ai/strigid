@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Strigid v0.5.0 — Strix Halo (gfx1151) Inference Engine Infographic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #F5F4EF;
+    --card: #FFFFFF;
+    --surface: #FAF9F5;
+    --ink: #151514;
+    --ink-2: #4A4945;
+    --muted: #7B7972;
+    --border: #E2DFD7;
+    --border-strong: #CFCBC0;
+    --accent: #C83A22;
+    --accent-soft: #FCEEEB;
+    --accent-border: #F2C6BD;
+    --charcoal: #22252A;
+    --slate: #39424E;
+    --stone: #DCD9D0;
+    --green: #26633E;
+    --green-soft: #E9F3EC;
+    --blue: #1F5785;
+    --blue-soft: #E7F0F8;
+    --amber: #8A5A00;
+    --amber-soft: #FBF2DC;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1400px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+
+  .poster {
+    width: 1400px;
+    padding: 36px 40px 32px;
+    background-color: var(--paper);
+    background-image: radial-gradient(rgba(21, 21, 20, 0.065) 1px, transparent 1px);
+    background-size: 20px 20px;
+    border: 1px solid var(--border-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .masthead {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 22px 26px;
+    display: grid;
+    grid-template-columns: 1.40fr 1.00fr;
+    gap: 24px;
+    align-items: center;
+  }
+
+  .brand-left {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+  }
+
+  .emblem {
+    width: 68px;
+    height: 68px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .eyebrow {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+
+  .title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+
+  h1 {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-size: 46px;
+    font-weight: 400;
+    line-height: 0.98;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .version-tag {
+    font-family: 'Geist Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    letter-spacing: 0.03em;
+  }
+
+  .subtitle {
+    font-size: 14.5px;
+    line-height: 1.42;
+    color: var(--ink-2);
+    max-width: 720px;
+  }
+
+  .subtitle strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .spec-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .meta-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 13px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .meta-key {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .meta-val {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    text-align: right;
+  }
+
+  .meta-val code, .mono {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: 1.08fr 1.04fr 1.04fr 1.00fr;
+    gap: 14px;
+  }
+
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .kpi-card.focal {
+    border-top: 3px solid var(--accent);
+    padding-top: 14px;
+  }
+
+  .kpi-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .kpi-label {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .badge {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 4px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .badge-accent { background: var(--accent-soft); color: var(--accent); }
+  .badge-green  { background: var(--green-soft);  color: var(--green); }
+  .badge-blue   { background: var(--blue-soft);   color: var(--blue); }
+  .badge-amber  { background: var(--amber-soft);  color: var(--amber); }
+
+  .kpi-num {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-size: 44px;
+    line-height: 0.95;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .kpi-card.focal .kpi-num {
+    color: var(--accent);
+  }
+
+  .kpi-unit {
+    font-family: 'Geist Mono', monospace;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--ink-2);
+    margin-left: 3px;
+  }
+
+  .kpi-foot {
+    font-size: 12.4px;
+    color: var(--ink-2);
+    line-height: 1.35;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+  }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1.16fr 0.96fr;
+    gap: 16px;
+  }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .panel-head {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+
+  .panel-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+
+  .panel-sub {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .bar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .bar-row {
+    display: grid;
+    grid-template-columns: 244px 1fr 98px;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .bar-name {
+    font-size: 12.3px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .bar-name span {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.8px;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .bar-track {
+    height: 17px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 2px;
+  }
+
+  .fill-muted   { background: #B8B4A8; }
+  .fill-dark    { background: var(--charcoal); }
+  .fill-slate   { background: var(--slate); }
+  .fill-accent  { background: var(--accent); }
+  .fill-blue    { background: var(--blue); }
+
+  .bar-val {
+    font-family: 'Geist Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .bar-val.accent {
+    color: var(--accent);
+  }
+
+  .sub-metrics {
+    margin-top: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    display: grid;
+    grid-template-columns: 1.12fr 1.04fr;
+    gap: 12px;
+  }
+
+  .sub-metric-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .sub-metric-item + .sub-metric-item {
+    border-left: 1px solid var(--border);
+    padding-left: 14px;
+  }
+
+  .sm-k {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+
+  .sm-v {
+    font-size: 12.1px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .roofline-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .rf-row {
+    display: grid;
+    grid-template-columns: 192px 1fr 112px;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .rf-track {
+    height: 18px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    position: relative;
+  }
+
+  .rf-peak-line {
+    position: absolute;
+    right: 0;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    background: var(--accent);
+  }
+
+  .rf-note {
+    margin-top: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--ink-2);
+    line-height: 1.4;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .pillars-grid {
+    display: grid;
+    grid-template-columns: 0.98fr 0.96fr 1.20fr;
+    gap: 16px;
+  }
+
+  .pillar {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .pillar-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 9px;
+  }
+
+  .pillar-idx {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 6px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    color: var(--ink);
+  }
+
+  .pillar-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+
+  .bullet-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .bullet-list li {
+    font-size: 12.1px;
+    line-height: 1.38;
+    color: var(--ink-2);
+    padding-left: 13px;
+    position: relative;
+  }
+
+  .bullet-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 6px;
+    width: 5px;
+    height: 5px;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+
+  .bullet-list li strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .bullet-list code {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 0 4px;
+    border-radius: 3px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .mem-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .mem-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+
+  .mem-bar {
+    height: 20px;
+    width: 100%;
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    border: 1px solid var(--border-strong);
+  }
+
+  .seg-llm   { width: 40.2%; background: var(--charcoal); }
+  .seg-vit   { width: 3.3%;  background: var(--accent); }
+  .seg-kv    { width: 8.5%;  background: var(--blue); }
+  .seg-cache { width: 13.0%; background: #7D9EC0; }
+  .seg-free  { width: 35.0%; background: #E7F0EA; }
+
+  .mem-legend {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 6px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 9.8px;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+
+  .leg-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 24px;
+    padding: 4px 4px 0;
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .footer strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<div class="poster" id="poster">
+
+  <!-- MASTHEAD -->
+  <header class="masthead">
+    <div class="brand-left">
+      <div class="emblem" aria-hidden="true">
+        <svg width="46" height="46" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M8 12L18 17L24 13L30 17L40 12V27C40 35.5 33 41 24 43C15 41 8 35.5 8 27V12Z" fill="#FAF9F5" stroke="#151514" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M8 12L19 20M40 12L29 20" stroke="#C83A22" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="17.5" cy="24.5" r="4.2" stroke="#151514" stroke-width="2"/>
+          <circle cx="30.5" cy="24.5" r="4.2" stroke="#151514" stroke-width="2"/>
+          <circle cx="17.5" cy="24.5" r="1.6" fill="#C83A22"/>
+          <circle cx="30.5" cy="24.5" r="1.6" fill="#C83A22"/>
+          <path d="M24 27L21.5 31.5L24 34.5L26.5 31.5L24 27Z" fill="#151514"/>
+          <path d="M15 37.5H33" stroke="#151514" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.5 3"/>
+        </svg>
+      </div>
+      <div>
+        <div class="eyebrow">MIT Open Source · Clean-Room Fork of Gufo v0.44.0 · ROCm 10.1 C++20 / HIP + Rust</div>
+        <div class="title-row">
+          <h1>Strigid</h1>
+          <span class="version-tag">v0.5.0 · gfx1151</span>
+        </div>
+        <p class="subtitle">
+          Roofline-optimised inference engine for <strong>Mistral 5 Nano</strong> (<span class="mono">NemoChonk-Nano-95B-A7B</span>, 95.2B total / 6.7B active) with surgical <strong>IQ4_NL + Q8_0</strong> mixed-dense HIP kernels, native 30-layer ViT vision, and co-resident <strong>MiniMax-H3-Image</strong> on 128 GB <strong>AMD Strix Halo</strong>.
+        </p>
+      </div>
+    </div>
+
+    <div class="spec-meta">
+      <div class="meta-box">
+        <span class="meta-key">Target Silicon</span>
+        <span class="meta-val">Ryzen AI Max+ 395 · Radeon 8060S (<code>40 CUs · 256 GB/s</code>)</span>
+      </div>
+      <div class="meta-box">
+        <span class="meta-key">Active Checkpoint</span>
+        <span class="meta-val">Native <code>MXFP4</code> (512 exp) + Surgical <code>IQ4_NL/Q8_0</code> + MTP</span>
+      </div>
+      <div class="meta-box">
+        <span class="meta-key">Provenance</span>
+        <span class="meta-val">Clean-Room · Led by <strong>Google Gemini</strong> · Assisted by <strong>xAI Grok</strong></span>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO KPI STRIP -->
+  <section class="kpi-grid">
+    <div class="kpi-card focal">
+      <div class="kpi-top">
+        <span class="kpi-label">Greedy MTP Decode</span>
+        <span class="badge badge-accent">+17% to +34% · 6/6</span>
+      </div>
+      <div>
+        <span class="kpi-num">103.6</span><span class="kpi-unit">tok/s</span>
+      </div>
+      <div class="kpi-foot"><strong>89.8–103.6 tok/s</strong> probes (<strong>1,050+</strong> JSON burst) · <strong>2.62x</strong> over 39.6 tok/s AR</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">Code-Edit &amp; Agent</span>
+        <span class="badge badge-blue">104.6 pk · +16–21%</span>
+      </div>
+      <div>
+        <span class="kpi-num">100.1</span><span class="kpi-unit">tok/s</span>
+      </div>
+      <div class="kpi-foot"><strong>77.6 tok/s</strong> tool-call (84.3 pk) · <strong>74.5 tok/s</strong> think · <strong>69.5 tok/s</strong> sampled code</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">4-Slot Concurrency</span>
+        <span class="badge badge-green">+13.2% · 4 × 262k</span>
+      </div>
+      <div>
+        <span class="kpi-num">122.7</span><span class="kpi-unit">tok/s</span>
+      </div>
+      <div class="kpi-foot"><strong>106.6 tok/s</strong> @ 2 streams (56.1/stream) · <strong>122.7 tok/s</strong> @ 4 streams (32.3/stream)</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">96-Tile Prefill</span>
+        <span class="badge badge-amber">1.86x IQ4_NL GEMV</span>
+      </div>
+      <div>
+        <span class="kpi-num">2,290</span><span class="kpi-unit">tok/s</span>
+      </div>
+      <div class="kpi-foot"><strong>2,290 tok/s</strong> @ 8k (2,379 Q8_0) · <strong>2,194 tok/s</strong> @ 32k · <strong>2,166</strong> @ 100k · <strong>0.79 s</strong> warm</div>
+    </div>
+  </section>
+
+  <!-- CHARTS ROW -->
+  <section class="charts-grid">
+    <!-- Left: End-to-End Streaming HTTP Throughput -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">End-to-End Streaming HTTP Decode Throughput (v0.5.0)</span>
+        <span class="panel-sub">Mistral 5 Nano 95B-A7B (Aggressive IQ4_NL/Q8_0 + MXFP4) · Scale: 0–130 tok/s</span>
+      </div>
+
+      <div class="bar-list">
+        <div class="bar-row">
+          <div class="bar-name">Autoregressive Baseline <span>(Q8_0 MTP off)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-muted" style="width: 30.5%;"></div></div>
+          <div class="bar-val">39.6 tok/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Sampled — Code <span>(GPU TopRows, T=1)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-blue" style="width: 53.5%;"></div></div>
+          <div class="bar-val">69.5 tok/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Thinking — Reasoning / Code <span>(greedy)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-slate" style="width: 57.3%;"></div></div>
+          <div class="bar-val">74.5 tok/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Thinking — Tool Call <span>(80/80, 0.63 s)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-slate" style="width: 59.7%;"></div></div>
+          <div class="bar-val">77.6 tok/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name"><strong>Code Edit — Sampled / Greedy</strong> <span>(104.6 pk)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-accent" style="width: 77.0%;"></div></div>
+          <div class="bar-val accent">100.1 tok/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name"><strong>Greedy MTP Probes</strong> <span>(math/DAG/JSON)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-accent" style="width: 79.7%;"></div></div>
+          <div class="bar-val accent">103.6 tok/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Concurrent — 2 Active Streams</div>
+          <div class="bar-track"><div class="bar-fill fill-dark" style="width: 82.0%;"></div></div>
+          <div class="bar-val">106.6 tok/s</div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-name">Concurrent — 4 Active Streams</div>
+          <div class="bar-track"><div class="bar-fill fill-dark" style="width: 94.4%;"></div></div>
+          <div class="bar-val">122.7 tok/s</div>
+        </div>
+      </div>
+
+      <div class="sub-metrics">
+        <div class="sub-metric-item">
+          <span class="sm-k">MTP Speculation &amp; Draft Yield</span>
+          <span class="sm-v"><span class="mono">54.22%</span> Accept (<span class="mono">2.37</span> tok/step · <span class="mono">+1.09 pp</span>)</span>
+        </div>
+        <div class="sub-metric-item">
+          <span class="sm-k">Agent Reliability &amp; Structured Output</span>
+          <span class="sm-v"><span class="mono">30/30</span> JSON · <span class="mono">80/80</span> Tools (<span class="mono">0.63 s</span> med)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: gfx1151 Wave32 Kernel Bandwidth & IQ4_NL Speedup -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Wave32 IQ4_NL &amp; Q8_0 Bandwidth vs 256 GB/s Roofline</span>
+        <span class="panel-sub">strigid-gemv-bench · Physical DRAM BW &amp; Q8_0→IQ4_NL Kernel Speedup</span>
+      </div>
+
+      <div class="roofline-list">
+        <div class="rf-row">
+          <div class="bar-name">head Q8_0 <span>(262k × 3072)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-dark" style="width: 92.7%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val">237.2 GB/s</div>
+        </div>
+        <div class="rf-row">
+          <div class="bar-name"><strong>gdp_qkvg IQ4_NL</strong> <span>(1.86× faster)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 86.5%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val accent">221.5 GB/s</div>
+        </div>
+        <div class="rf-row">
+          <div class="bar-name"><strong>dense_up IQ4_NL</strong> <span>(1.84× faster)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 83.6%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val accent">214.1 GB/s</div>
+        </div>
+        <div class="rf-row">
+          <div class="bar-name"><strong>mqa_out IQ4_NL</strong> <span>(1.79× faster)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 81.1%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val accent">207.5 GB/s</div>
+        </div>
+        <div class="rf-row">
+          <div class="bar-name"><strong>up_shexp IQ4_NL</strong> <span>(1.76× faster)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 78.6%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val accent">201.3 GB/s</div>
+        </div>
+        <div class="rf-row">
+          <div class="bar-name">gdp_out IQ4_NL <span>(L0 no-stage)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-blue" style="width: 72.1%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val">184.7 GB/s</div>
+        </div>
+        <div class="rf-row">
+          <div class="bar-name">latent_up Q8_0 <span>(2.08× r=3 fix)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-blue" style="width: 67.9%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val">173.7 GB/s</div>
+        </div>
+      </div>
+
+      <div class="rf-note">
+        <span><strong>Direct BF16 → IQ4_NL:</strong> 200 trunk dense/GDP tensors in 4.5-bit <code>IQ4_NL</code> (<code>-5.8 ms/step</code>) with routers, MQA KV, <code>ScreenHead</code> &amp; MTP kept in <code>Q8_0</code>.</span>
+        <span class="badge badge-green">0 Double-Quant</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARCHITECTURAL PILLARS -->
+  <section class="pillars-grid">
+    <div class="pillar">
+      <div class="pillar-head">
+        <span class="pillar-idx">01</span>
+        <span class="pillar-title">gfx1151 IQ4_NL + MXFP4 HIP Kernels</span>
+      </div>
+      <ul class="bullet-list">
+        <li><strong>Dual-v_perm_b32 IQ4_NL Unpack:</strong> Zero-interleave <code>RepackIq4NlKernel</code> + odd-256B channel padding decodes 4.5-bit Gaussian weights in registers with zero LDS tables (<code>1.76–1.86×</code> faster GEMV).</li>
+        <li><strong>L0 Un-Staged Short-K GEMV:</strong> Skips LDS staging barriers on <code>k &lt;= 1536</code> verify passes (<code>rows=3..4</code>), cutting 3-row <code>gdp_out</code> to <code>15.8 µs</code> and <code>latent_up</code> to <code>14.4 µs</code>.</li>
+        <li><strong>96-Tile MoeRegW &amp; Ballot MoE:</strong> <code>4096</code>-tok shared prefill tiles + <code>v_perm_b32</code> MXFP4 + ReLU² wave32 ballot (~44% fewer FMAs).</li>
+        <li><strong>Fused KV+FP8 &amp; Zero-LDS GDP:</strong> <code>StoreMqaKvIdx</code>, <code>GdpRecurFused</code>, and OCP FP8 E4M3 DSA indexer (<code>-2.1 GiB</code> RAM).</li>
+      </ul>
+    </div>
+
+    <div class="pillar">
+      <div class="pillar-head">
+        <span class="pillar-idx">02</span>
+        <span class="pillar-title">4-Tier Speculative + TopRows</span>
+      </div>
+      <ul class="bullet-list">
+        <li><strong>54.22% MTP Draft Acceptance:</strong> Preserving <code>output</code> &amp; <code>blk.40</code> MTP in <code>Q8_0</code> with direct-from-<code>BF16</code> trunk weights lifts acceptance to <code>2.37 tok/step</code> across 35k drafts.</li>
+        <li><strong>8-Seat Hybrid StrigidTreeTopo:</strong> Bitmask tree verifier short-circuits Step-2 GPU MTP on session 4-gram hits and gates the <code>GemvQ8&lt;8&gt;</code> cliff.</li>
+        <li><strong>Batched GPU TopRows Sampling:</strong> 4-pass 8-bit LDS radix select shrinks <code>T &gt; 0</code> D2H copies from <code>4.19 MB</code> to <code>640 B</code> in <code>~25 µs</code>.</li>
+        <li><strong>131k Session + .sngram + Grammar:</strong> <code>O(1)</code> prompt ring + <code>128 MiB</code> OS-page-cached Misra-Gries <code>.sngram</code> + 100%-exact JSON/tool grammar drafting.</li>
+      </ul>
+    </div>
+
+    <div class="pillar">
+      <div class="pillar-head">
+        <span class="pillar-idx">03</span>
+        <span class="pillar-title">128 GB Unified-Memory Multimodal Co-Residency</span>
+      </div>
+
+      <div class="mem-box">
+        <div class="mem-head">
+          <span>128 GB LPDDR5X (2 GiB BIOS UMA + 120 GiB Dynamic GTT)</span>
+          <span>6 GiB Hard Floor</span>
+        </div>
+        <div class="mem-bar">
+          <div class="seg-llm"></div>
+          <div class="seg-vit"></div>
+          <div class="seg-kv"></div>
+          <div class="seg-cache"></div>
+          <div class="seg-free"></div>
+        </div>
+        <div class="mem-legend">
+          <span class="leg-item"><i class="swatch" style="background:#22252A;"></i>50.2G 95B+MTP</span>
+          <span class="leg-item"><i class="swatch" style="background:#C83A22;"></i>3.1G ViT</span>
+          <span class="leg-item"><i class="swatch" style="background:#1F5785;"></i>10.1G 4×262k</span>
+          <span class="leg-item"><i class="swatch" style="background:#7D9EC0;"></i>16G Cache</span>
+          <span class="leg-item"><i class="swatch" style="background:#CBE0D2;border:1px solid #9BBCA6;"></i>~49–55G Free</span>
+        </div>
+      </div>
+
+      <ul class="bullet-list">
+        <li><strong>Native 30-Layer HIP ViT Vision:</strong> <code>0.39–0.51 s</code> image understanding via <code>--mmproj</code> with zero preset or container switching.</li>
+        <li><strong>Co-Resident MiniMax-H3-Image:</strong> <code>StrigidMemoryArbiter</code> trims prompt cache in <code>&lt;0.8 s</code> to run <code>1024×1024</code> image generation on <code>/v1/images/*</code> while keeping the 95B LLM resident (<code>&gt;=17.1–21.9 GiB</code> free; <code>0.29 s</code> chat resume).</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <span><strong>github.com/strigid-ai/strigid</strong> · Bundled <code>strigid-quantize-dense</code> + Podman <code>Containerfile</code> (ROCm 10.1 + CWSR)</span>
+    <span>Cold load: <strong>~25 s</strong> · <strong>55.0 GiB</strong> MemAvailable free · Zero proprietary binaries inspected</span>
+  </footer>
+
+</div>
+</body>
+</html>

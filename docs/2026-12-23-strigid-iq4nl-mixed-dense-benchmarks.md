@@ -51,6 +51,8 @@ Rather than re-quantising from `Q8_0` (which would compound `Q8_0` + 4-bit round
 
 ## 3. Controlled 3-Arm End-to-End Strix Halo Benchmarks
 
+![Strigid v0.4.0 → v0.5.0 Surgical IQ4_NL Mixed-Dense Performance Gains Summary](assets/images/strigid-v050-gains.png)
+
 All three arms ran back-to-back on the exact same `localhost/strigid:iq4nl-exp` binary on isolated loopback (`127.0.0.1:18735`) with identical production flags (`--sessions 4 --mmproj mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf --context 262144 --max-tokens 32768 --reasoning-budget 2048 --thinking-answer-room 1024 --cache-ram-bytes 17179869184 --speculative mtp` + `nemochonk.sngram`).
 
 Raw `llm-ab-bench` summaries are archived in [`assets/generated/`](assets/generated/):

@@ -58,22 +58,22 @@ Strigid `v0.5.0`'s recommended production configuration (`89.5–103.6 tok/s` de
    - `ebee84979a8702cc1ae89ec99b68bd1e21ae43a39217625f34205e643f7a2872` — `mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf` (`3.38 GB`)
 
 2. **Build `localhost/strigid:active` (see §3), then run `strigid-quantize-dense --preset aggressive` (~60 s OpenMP streaming directly from `BF16`, zero double-quantization):**
-   `strigid-quantize-dense` copies all 58 `MXFP4` routed-expert tensors and 612 `F32` norm/gate tensors byte-for-byte, quantizes sensitive embeddings, 512-way MoE routers, latent bottleneck projections, GDP step/decay tails, and DSA sparse-attention indexers (`123` tensors) to `Q8_0`, and quantizes shared/dense FFN, GDP main/output, MQA KV/output, and the Trunk+MTP 262k LM head (`282` tensors) to `IQ4_NL` (`59.90 GB -> 53.90 GB` / `50.20 GiB`):
+   `strigid-quantize-dense` copies all 58 `MXFP4` routed-expert tensors and `F32` norm/gate tensors byte-for-byte, quantizes the 32 Gated DeltaProduct layers' `attn_{q,k,v,gate}` plus trunk `ffn_up`, `ffn_up_shexp`, and `attn_output` (`200` tensors, `86.4%` of active trunk dense traffic) directly from `BF16` to `IQ4_NL`, and keeps the 8 global MQA layers' `attn_{q,k,v}`, `96`-row `ssm_{alpha,beta}`, DSA indexers, latent projections, `ColGemvQ8` sparse `ffn_down*`, `token_embd`, `output` (`ScreenHead`), and `blk.40` MTP in `Q8_0` (`59.90 GB -> 53.90 GB` / `50.20 GiB`):
    ```bash
    sudo podman run --rm -v /models/nemochonk-nano-95b-a7b:/models \
      --entrypoint /usr/local/bin/strigid-quantize-dense localhost/strigid:active \
      --preset aggressive \
-     /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-MTP.gguf \
-     /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf
+     --in /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-MTP.gguf \
+     --out /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf
 
    # Optional: remove the 59.9 GB BF16-dense master source file once verified:
    rm -f /models/nemochonk-nano-95b-a7b/NemoChonk-Nano-95B-A7B-Preview-MXFP4-MTP.gguf
    ```
-   *(Variants: pass `--preset safe` to keep `output.weight` and `blk.40.*` MTP projections in `Q8_0` (`50.97 GiB`), or use `llama-quantize ... Q8_0` without `--allow-requantize` to produce the `v0.4.0` full 8-bit dense `NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf` (`51.39 GiB`).)*
+   *(Variants: pass `--preset safe` to keep the 32 GDP `attn_{q,k,v}` projections in `Q8_0` as well (`50.97 GiB`), or use `llama-quantize ... Q8_0` without `--allow-requantize` to produce the `v0.4.0` full 8-bit dense `NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf` (`51.39 GiB`).)*
 
 | Final Staged File (`/models/nemochonk-nano-95b-a7b/`) | Size | Role |
 |---|---:|---|
-| `NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf` | 53.9 GB (`50.2 GiB`) | Single-file combined 40-block (72-sublayer) 95B-A7B trunk (`MXFP4` 512 routed experts top-10 + `IQ4_NL` shared/dense/GDP/MQA/LM-head + `Q8_0` embeddings/routers/latents/DSA-indexers) **plus** embedded block-40 `IQ4_NL`+`Q8_0` MTP head (`nextn_predict_layers = 1`) |
+| `NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf` | 53.9 GB (`50.2 GiB`) | Single-file combined 40-block (72-sublayer) 95B-A7B trunk (`MXFP4` 512 routed experts top-10 + `IQ4_NL` GDP/shared/dense/output + `Q8_0` global-MQA/routers/latents/DSA/LM-head) **plus** embedded block-40 `Q8_0` MTP head (`nextn_predict_layers = 1`) |
 | `mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf` | 3.4 GB (`3.1 GiB`) | Native 30-layer 14px-patch ViT vision encoder + projector (`BF16`) |
 | `nemochonk.sngram` *(optional, see §3.1)* | 128 MiB | Unpinned OS-page-cached `.sngram` continuation table (`4,194,304` buckets, per-length `[1..5]` Misra-Gries builder; `STRIGID_NGRAM_PATH=/models/nemochonk.sngram`) |
 

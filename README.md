@@ -7,7 +7,7 @@
 
 **Clean-room, roofline-optimised inference engine for Mistral 5 Nano (`NemoChonk-Nano-95B-A7B`) on 128 GB AMD Strix Halo (`gfx1151`).**
 
-![Strigid v0.4.0 — AMD Strix Halo (gfx1151) Inference Engine Infographic](docs/assets/images/strigid-infographic.png)
+![Strigid v0.5.0 — AMD Strix Halo (gfx1151) Inference Engine Infographic](docs/assets/images/strigid-infographic.png)
 
 ---
 
@@ -15,13 +15,13 @@
 
 - **What it is:** **Strigid** (from *Strigidae*, the true-owl family uniting AMD *Strix* Halo and *Gufo*) is an open-source (MIT) `C++20/HIP` + `Rust` inference server built on [`gufo-org/gufo`](https://github.com/gufo-org/gufo) `v0.44.0` for **128 GB AMD Strix Halo** systems (Ryzen AI Max+ 395 / Radeon 8060S `gfx1151`, 40 CUs, `256 GB/s` unified LPDDR5X). It was built from scratch in a strict clean room — **led by Google Gemini** (Antigravity + an independent `Gemini Neon (Extra-High)` kernel & roofline audit) and **assisted by xAI Grok** (`v0.3.1` safety, exception-handling, and VGPR register-pressure review).
 - **What it achieves with Mistral 5 Nano (`95.2B` total / `6.7B` active, native `MXFP4` 512-expert + surgical `IQ4_NL` / `Q8_0` mixed-dense in `v0.5.0`):**
-  - **`89.5 – 103.6 tok/s`** single-stream greedy decode on deterministic math, code, logic, JSON, and DAG probes (**`+16.9%` to `+33.6%`** over `Q8_0`-dense; **`1,050+ tok/s`** post-TTFT burst on structured JSON; **`54.22%`** MTP draft acceptance across `35,253` drafted tokens).
-  - **`98.9 – 100.3 tok/s`** median (**`100.8 – 104.6 tok/s`** peak) on thinking + localized code-edit turns; **`84.2 tok/s`** (`86.5` pk) on greedy tool calls; **`75.1 tok/s`** (`80.1` pk) on sampled code (`T=1.0, top_p=0.95, top_k=20`); **`73.8 – 77.7 tok/s`** (`83.6` pk) on sustained reasoning and code generation (**`+16.3%` to `+21.1%`** across every `llm-ab-bench` workload vs `v0.4.0` `Q8_0`-dense, with **`55.0 GiB`** steady-state `MemAvailable` free).
-  - **`111.7 tok/s`** (`2` concurrent streams) and **`122.7 tok/s`** (`4` concurrent streams across `4 x 262,144` context slots, **`+13.2%`** over `v0.4.0`).
-  - **`2,442 tok/s`** (`8k`), **`2,328 tok/s`** (`32k`), and **`2,166 tok/s`** (`100k`) cold prefill (`4096`-token `MoeRegW` 96-row tile saturation + custom RDNA 3.5 `IQ4_NL` WMMA `GemmQ8`), **`0.79 s`** warm TTFT across `38k`-token coding-agent loops, **`30/30`** schema-valid JSON responses, and **`80/80`** multi-turn tool calls (`0.63 s` median).
+  - **`89.8 – 103.6 tok/s`** single-stream greedy decode on deterministic math, code, logic, JSON, and DAG probes (**`+16.9%` to `+33.6%`** over `Q8_0`-dense; **`1,050+ tok/s`** post-TTFT burst on structured JSON; **`54.22%`** MTP draft acceptance across `35,253` drafted tokens).
+  - **`83.3 – 100.1 tok/s`** median (**`104.6 tok/s`** peak) on localized code-edit turns; **`75.7 – 77.6 tok/s`** (`84.3` pk) on tool calls; **`69.5 tok/s`** (`75.4` pk) on sampled code (`T=1.0, top_p=0.95, top_k=20`); **`71.1 – 74.5 tok/s`** (`78.2` pk) on sustained reasoning and code generation (**`+13.5%` to `+21.1%`** across every `llm-ab-bench` workload vs `Q8_0`-dense, with **`55.0 GiB`** steady-state `MemAvailable` free).
+  - **`106.6 tok/s`** (`2` concurrent streams, `56.1 tok/s`/stream) and **`122.7 tok/s`** (`4` concurrent streams across `4 x 262,144` context slots, **`+13.2%`** over `v0.4.0`).
+  - **`2,290 tok/s`** (`8k`, `2,379` on `Q8_0`), **`2,194 tok/s`** (`32k`), and **`2,166 tok/s`** (`100k`) cold prefill (`4096`-token `MoeRegW` 96-row tile saturation + custom RDNA 3.5 `IQ4_NL` WMMA `GemmQ8`), **`0.79 s`** warm TTFT across `38k`-token coding-agent loops, **`30/30`** schema-valid JSON responses, and **`80/80`** multi-turn tool calls (`0.63 s` median).
   - **Multimodal on one port without model swapping:** **`0.39 – 0.51 s`** native 30-layer HIP ViT vision (`--mmproj`) *plus* optional co-resident **`MiniMax-H3-Image`** (`/v1/images/{generations,edits}`) while keeping the 95B LLM hot in memory (`>= 17.1 – 21.9 GiB` `MemAvailable` free; `0.29 s` immediate chat resume).
 - **How it works:**
-  1. **Roofline `gfx1151` Wave32 `IQ4_NL` + `Q8_0` + `MXFP4` HIP kernels:** Surgical mixed-dense quantization (`strigid-quantize-dense --preset aggressive`) converts large shared/dense FFN, GDP, MQA KV/output, and Trunk+MTP 262k LM head matrices directly from `BF16` to non-linear 4.5-bit `IQ4_NL` (halving LM-head GEMV latency from `3,581 µs` to **`2,010 µs`** and lifting single-row decode to an equivalent `325–426 GB/s` vs `Q8_0`) while preserving `token_embd`, 512-way routers, latent bottleneck projections, and DSA sparse-attention indexers in `Q8_0` and all 512 routed experts in native `MXFP4` (`v_perm_b32` unpack + ReLU²-ballot sparse MoE down-projection, zero-LDS `__shfl_xor` Gated DeltaProduct, and **OCP FP8 E4M3FN** `dsa.topk=2048` indexer cache).
+  1. **Roofline `gfx1151` Wave32 `IQ4_NL` + `Q8_0` + `MXFP4` HIP kernels:** Surgical mixed-dense quantization (`strigid-quantize-dense --preset aggressive`) converts the 32 Gated DeltaProduct layers' `attn_{q,k,v,gate}` plus trunk shared/dense `ffn_up` and `attn_output` (`200` tensors, `86.4%` of active trunk dense traffic) directly from `BF16` to non-linear 4.5-bit `IQ4_NL` (`1.76× – 1.86×` faster Wave32 GEMV via dual-`v_perm_b32` register unpack with zero LDS tables), while keeping the 8 global MQA layers, 512-way routers, latent projections, DSA indexers, `ColGemvQ8` sparse `ffn_down*`, `output` (`ScreenHead`), and `blk.40` MTP in `Q8_0` and all 512 routed experts in native `MXFP4`.
   2. **4-tier stacked speculative decoding + GPU `TopRows` (`0` extra pinned VRAM):** Combines the checkpoint's embedded block-40 neural MTP head (8-seat `StrigidTreeTopo` tree verification with session-lookup Step-2 GPU MTP short-circuit, 4-bit Cauchy-Schwarz `ScreenHead`, and `~25 µs` batched GPU `TopRows` 640-byte sampled compaction) with zero-GPU-cost JSON/tool-call grammar drafting, `O(1)` `131k+` in-session 3-gram hash lookup (`StrigidSessionLookup`), and an optional `128 MiB` OS-page-cached `.sngram` table.
   3. **Unified-memory arbitration (`StrigidMemoryArbiter`):** Exploits Strix Halo's shared CPU/GPU LPDDR5X pool by maintaining a `16 GiB` host-RAM prompt checkpoint cache during chat/agent workloads and automatically reclaiming cache pages in `< 0.8 s` when admitting an on-demand `MiniMax-H3-Image` diffusion job — enforcing a hard `6 GiB` host `MemAvailable` floor.
 
@@ -57,29 +57,29 @@ flowchart LR
 
 ## Verified Strix Halo (`gfx1151`, 128 GB LPDDR5X) Benchmarks (`v0.5.0` vs `v0.4.0`)
 
-![Strigid v0.3.1 → v0.4.0 Lossless Performance Gains Summary](docs/assets/images/strigid-v040-gains.png)
+![Strigid v0.4.0 → v0.5.0 Surgical IQ4_NL Mixed-Dense Performance Gains Summary](docs/assets/images/strigid-v050-gains.png)
 
 Measured end-to-end on client wall-clock over streaming HTTP on an AMD Ryzen AI Max+ 395 / Radeon 8060S (`40 CUs`, `128 GB` unified LPDDR5X / `120 GiB` dynamic GTT) comparing **`v0.5.0` `Aggressive IQ4_NL` mixed-dense** (`NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf`, `50.2 GiB`) against **`v0.4.0` full `Q8_0`-dense** (`NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf`, `51.4 GiB`) + **`mmproj-BF16`** (`3.1 GiB`) + **`nemochonk.sngram`** (`128 MiB`) across `4 x 262,144` context slots:
 
-| Workload | `v0.4.0` (`Q8_0` Dense) | `v0.5.0` (`Aggressive IQ4_NL`) | `v0.4.0 → v0.5.0` Gain & Notes |
+| Workload | `v0.4.0` (`Q8_0` Control) | `v0.5.0` (`Aggressive IQ4_NL`) | `v0.4.0 → v0.5.0` Gain & Notes |
 |---|---:|---:|---|
-| **Deterministic probes** (`math` / `code` / `logic` / `JSON` / `DAG`) | `71.9 – 85.8 tok/s` | **`89.5 – 103.6 tok/s`** | **`+16.9% to +33.6%`**; `5/5` exact answers & valid DAG JSON |
-| **Thinking decode — code edit** (`greedy` / `sampled`) | `89.3 – 90.1` (`104.1` pk) | **`98.9 – 100.3 tok/s`** (`104.6` pk) | **`+19.1% to +21.1%`** median over paired `Q8_0` control |
-| **Thinking decode — tool call** (`greedy` / `sampled`) | `71.0 – 72.5` (`76.9` pk) | **`80.3 – 84.2 tok/s`** (`86.5` pk) | **`+17.4% to +18.6%`**; `80/80` valid multi-turn tool calls (`0.63 s` vs `0.71 s`) |
-| **Thinking decode — code gen / reasoning** (`greedy`) | `63.4 – 65.5` (`69.8` pk) | **`73.8 – 77.7 tok/s`** (`83.6` pk) | **`+16.5% to +18.9%`**; **`54.22%`** MTP draft acceptance (`19,115 / 35,253`) |
-| **Sampled decode — code / prose** (`T=1.0, top_p=0.95, top_k=20`) | `54.8 – 63.7` (`65.9` pk) | **`63.1 – 75.1 tok/s`** (`80.1` pk) | **`+17.2% to +17.9%`**; batched GPU `TopRows` (`640 B` D2H) |
-| **Multi-stream concurrency** (`2` / `4` streams) | `101.3` / `108.4 tok/s` | **`111.7` / `122.7 tok/s`** | **`+13.2%` @ `conc=4`**; `55.0 GiB` steady-state `MemAvailable` (`+2.8 – 4.3 GiB`) |
-| **Cold prefill** (`~8k` / `~32k` / `~100k` tokens) | `2,379` / `2,328` / `2,166` | **`2,442` / `2,328` / `2,166 tok/s`** | `4096`-tok `MoeRegW` 96-row tile + RDNA 3.5 `IQ4_NL` WMMA `GemmQ8` |
+| **Deterministic probes** (`math` / `code` / `logic` / `JSON` / `DAG`) | `67.2 – 86.8 tok/s` | **`89.8 – 103.6 tok/s`** | **`+16.9% to +33.6%`**; `6/6` exact answers & valid DAG JSON |
+| **Code-edit decode** (`greedy` / `sampled` `llm-ab-bench`) | `73.4 – 85.5 tok/s` | **`83.3 – 100.1 tok/s`** (`104.6` pk) | **`+13.5% to +17.1%`** median over paired `Q8_0` control |
+| **Thinking decode — tool call** (`greedy` / `sampled`) | `64.1 – 66.3 tok/s` | **`75.7 – 77.6 tok/s`** (`84.3` pk) | **`+16.9% to +18.1%`**; `80/80` valid multi-turn tool calls (`0.63 s` vs `0.71 s`) |
+| **Thinking decode — code gen / reasoning** (`greedy`) | `60.1 – 62.4 tok/s` | **`71.1 – 74.5 tok/s`** (`78.2` pk) | **`+18.3% to +19.4%`**; **`54.22%`** MTP draft acceptance (`19,115 / 35,253`) |
+| **Sampled decode — code / prose** (`T=1.0, top_p=0.95, top_k=20`) | `52.3 – 58.0 tok/s` | **`62.7 – 69.5 tok/s`** (`75.4` pk) | **`+19.8% to +19.9%`** (`+21.1%` on `think-sampled` to `71.7 tok/s`) |
+| **Multi-stream concurrency** (`2` / `4` streams) | `96.7` / `108.4 tok/s` | **`106.6` / `122.7 tok/s`** | **`+10.2%` @ `conc=2` · `+13.2%` @ `conc=4`**; `55.0 GiB` free RAM (`+2.8 – 4.3 GiB`) |
+| **Cold prefill** (`~8k` / `~32k` / `~100k` tokens) | `2,379` / `2,328` / `2,166` | **`2,290` / `2,194` / `2,166 tok/s`** | `4096`-tok `MoeRegW` 96-row tile + RDNA 3.5 `IQ4_NL` WMMA `GemmQ8` |
 | **Structured JSON, ViT vision & co-resident `MiniMax-H3-Image`** | `30/30` · `0.39 – 0.48 s` | **`30/30` JSON · `0.51 s` ViT** | `>= 17.1 – 21.9 GiB` free during `1024x1024` image gen; `0.29 s` chat resume |
 
 ### `gfx1151` Wave32 Kernel Bandwidth (`strigid-gemv-bench --compare 1 3`)
 
 | Projection | Matrix Shape (`n x k`) | `Q8_0` (`rows=3`) | `IQ4_NL` (`rows=3`) | `Q8_0 → IQ4_NL` Speedup (`rows=1` / `rows=3`) |
 |---|---|---:|---:|---:|
-| `head` (Tekken 262k LM head, Trunk & MTP) | `262,144 x 3,072` | `3,581.3 us` (`238.9 GB/s`) | **`2,010.2 us`** (`227.3 GB/s`) | **`1.86x` / `1.78x`** (`426.3 GB/s` `Q8_0`-equiv @ `rows=1`) |
-| `gdp_proj_main` (Gated DeltaProduct main) | `18,432 x 3,072` | `261.2 us` (`230.2 GB/s`) | **`177.9 us`** (`180.5 GB/s`) | **`1.46x` / `1.47x`** (`324.9 GB/s` `Q8_0`-equiv @ `rows=1`) |
-| `dense_down` / `dense_up` | `3,072 x 12,288` / `12,288 x 3,072` | `176.2` / `177.5 us` | **`105.6` / `123.3 us`** | **`1.59x – 1.43x` / `1.67x – 1.44x`** |
-| `gdp_out` (L0-resident un-staged `k <= 1536` fast path) | `3,072 x 3,072` | `46.5 us` (`216.1 GB/s`) | **`31.8 us`** (`168.4 GB/s`) | **`1.44x` / `1.46x`** (`rows=3` `1,536`-wide `15.8 us`) |
+| `gdp_qkvg` (32× GDP fused Q/K/V/Gate) | `18,432 x 3,072` | `262.5 us` (`229.2 GB/s`) | **`146.9 us`** (`216.8 GB/s`) | **`1.86x` / `1.79x`** (`-3.70 ms`/step; `221.5 GB/s` @ `r=1`) |
+| `dense_up` / `up_shexp` (4× dense + 28× shared) | `12,288 x 3,072` / `4,096 x 3,072` | `177.8` / `65.0 us` | **`100.9` / `38.0 us`** | **`1.84x` / `1.76x`** & **`1.76x` / `1.71x`** (`-1.07 ms`/step) |
+| `mqa_out` / `gdp_out` (`k <= 1536` un-staged) | `3,072 x 4,096` / `3,072 x 1,536` | `68.2` / `24.8 us` | **`38.2` / `15.8 us`** | **`1.77x` / `1.79x`** & **`1.66x` / `1.57x`** (`-0.53 ms`/step) |
+| `head` (`Q8_0` LM head) / `latent_up` (`Q8_0` fix) | `262,144 x 3,072` / `3,072 x 768` | `3,607.0` / `14.4 us` | *(kept `Q8_0`)* | **`237.2 GB/s` (`92.7%`)** & **`2.08x`** (`29.9 → 14.4 us` @ `r=3`) |
 
 Full raw JSON summaries and parity logs are tracked in [`docs/assets/generated/`](docs/assets/generated/) and analysed in [`docs/2026-12-23-strigid-iq4nl-mixed-dense-benchmarks.md`](docs/2026-12-23-strigid-iq4nl-mixed-dense-benchmarks.md), [`docs/2026-12-22-strigid-v04-gfx1151-benchmark-results.md`](docs/2026-12-22-strigid-v04-gfx1151-benchmark-results.md), and [`docs/2026-12-21-strigid-v03-gfx1151-benchmark-results.md`](docs/2026-12-21-strigid-v03-gfx1151-benchmark-results.md).
 
