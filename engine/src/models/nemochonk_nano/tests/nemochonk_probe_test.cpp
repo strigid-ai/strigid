@@ -182,6 +182,16 @@ void TestMtpConfig() {
   CHECK(combined != nullptr && ReadConfig(*combined, &cc, &err));
   CHECK(cc.n_layers == 40 && cc.has_embedded_mtp);
   CHECK(CheckMtpConfig(*combined, cc, &err));
+
+  // Trunk Binder rejects IQ4_NL on token_embd.weight (must remain Q8_0).
+  const std::vector<TensorSpec> bad_embd_iq4{
+      {"token_embd.weight", {32, 1}, 20, 18}};
+  const auto bad_img = BuildGguf(ValidMeta(), bad_embd_iq4);
+  const auto bad_r = Open(bad_img);
+  CHECK(bad_r != nullptr);
+  CHECK(!TrunkWeights::Bind(*bad_r, &why).has_value());
+  CHECK(why.find("token_embd.weight is IQ4_NL, expected Q8_0") !=
+        std::string::npos);
 }
 
 }  // namespace

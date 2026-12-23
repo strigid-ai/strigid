@@ -37,15 +37,21 @@ struct DeviceBlock {
   const float* hc_attn_read{};
   const float* hc_attn_write{};
   const float* hc_attn_mix{};
-  // GDP: one fused projection [q | k | v | gate | alpha | beta].
+  // GDP: fused projection [q | k | v | (gate) | (alpha | beta)], with optional
+  // homogeneous split tails when gate and/or alpha|beta use a different
+  // quantization than q|k|v (e.g. IQ4_NL + Q8_0).
   hipk::Q8Matrix gdp_proj{};
+  hipk::Q8Matrix gdp_tail1{}, gdp_tail2{};
+  int gdp_tail1_off{0}, gdp_tail2_off{0};
   hipk::Q8Matrix gdp_out{};
   const float* gdp_conv{};
   const float* gdp_a{};
   const float* gdp_dt_bias{};
   const float* gdp_norm{};
-  // MQA: one fused projection [q | k | v | indexer k].
+  // MQA: fused projection [q | k | v | (indexer k)], plus optional mqa_idx_k
+  // when q|k|v is IQ4_NL and indexer k stays Q8_0.
   hipk::Q8Matrix mqa_proj{};
+  hipk::Q8Matrix mqa_idx_k{};
   hipk::Q8Matrix mqa_out{};
   hipk::Q8Matrix idx_q_b{};
   const float* idx_k_norm{};

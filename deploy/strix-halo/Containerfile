@@ -50,18 +50,23 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
           /src/engine/src/platform/os/mapped_file.cpp \
           /tmp/libgufo_gguf.a -ldl -lpthread \
           -o /tmp/strigid-tokenize && \
+        g++ -std=c++20 -O3 -fopenmp \
+          /src/tools/strigid-quantize-dense.cpp \
+          -o /tmp/strigid-quantize-dense && \
         hipcc -std=c++20 -O3 --offload-arch=gfx1151 -I/src/engine \
           /src/engine/src/models/nemochonk_nano/tests/bench/nemochonk_gemv_bench.cpp \
           /src/engine/src/models/nemochonk_nano/hip/nemochonk_kernels.hip \
+          /src/engine/src/models/nemochonk_nano/hip/nemochonk_prefill.hip \
           -o /tmp/strigid-gemv-bench \
       ' && \
     mkdir -p /stage/nix/store /stage/usr/local/bin && \
     cp -a $(nix-store -qR /tmp/strigid-out) /stage/nix/store/ && \
-    for p in $(ldd /tmp/strigid-gemv-bench /tmp/strigid-ngram-build /tmp/strigid-tokenize | awk '/\/nix\/store\//{print $3}' | sort -u); do \
+    for p in $(ldd /tmp/strigid-gemv-bench /tmp/strigid-ngram-build /tmp/strigid-tokenize /tmp/strigid-quantize-dense | awk '/\/nix\/store\//{print $3}' | sort -u); do \
       cp -a $(nix-store -qR "$p") /stage/nix/store/; \
     done && \
     cp -a /tmp/strigid-ngram-build /stage/usr/local/bin/strigid-ngram-build && \
     cp -a /tmp/strigid-tokenize /stage/usr/local/bin/strigid-tokenize && \
+    cp -a /tmp/strigid-quantize-dense /stage/usr/local/bin/strigid-quantize-dense && \
     cp -a /tmp/strigid-gemv-bench /stage/usr/local/bin/strigid-gemv-bench && \
     STRIGID_STORE="$(readlink -f /tmp/strigid-out)" && \
     ln -sf "${STRIGID_STORE}/bin/gufo" /stage/usr/local/bin/gufo && \

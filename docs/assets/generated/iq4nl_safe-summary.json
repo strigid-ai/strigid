@@ -1,0 +1,123 @@
+{
+ "label": "iq4nl_safe",
+ "url": "http://127.0.0.1:18735",
+ "model": "nemochonk-nano-95b-a7b",
+ "started": "2026-12-23T20:41:57+0000",
+ "health_status": 200,
+ "health": {
+  "status": "ok"
+ },
+ "chars_per_token": 3.129,
+ "prefill": {
+  "8k": {
+   "prompt_tokens": 6960,
+   "ttft_s": 3.01,
+   "prefill_tps": 2290.4,
+   "errors": 0
+  },
+  "32k": {
+   "prompt_tokens": 27824,
+   "ttft_s": 12.73,
+   "prefill_tps": 2210.5,
+   "errors": 0
+  }
+ },
+ "elapsed_s": 534,
+ "decode": {
+  "code-greedy": {
+   "completion_tokens": 700,
+   "gen_tps": 60.21,
+   "wall_tps": 59.33,
+   "ttft_s": 0.16,
+   "errors": 0
+  },
+  "prose-greedy": {
+   "completion_tokens": 700,
+   "gen_tps": 55.22,
+   "wall_tps": 54.63,
+   "ttft_s": 0.15,
+   "errors": 0
+  },
+  "edit-greedy": {
+   "completion_tokens": 900,
+   "gen_tps": 63.27,
+   "wall_tps": 61.68,
+   "ttft_s": 0.38,
+   "errors": 0
+  },
+  "toolcall-greedy": {
+   "completion_tokens": 600,
+   "gen_tps": 69.49,
+   "wall_tps": 68.19,
+   "ttft_s": 0.41,
+   "errors": 0
+  },
+  "think-greedy": {
+   "completion_tokens": 705,
+   "gen_tps": 61.14,
+   "wall_tps": 60.31,
+   "ttft_s": 0.18,
+   "errors": 0
+  },
+  "code-sampled": {
+   "completion_tokens": 700,
+   "gen_tps": 60.05,
+   "wall_tps": 59.29,
+   "ttft_s": 0.17,
+   "errors": 0
+  },
+  "prose-sampled": {
+   "completion_tokens": 700,
+   "gen_tps": 53.46,
+   "wall_tps": 52.92,
+   "ttft_s": 0.15,
+   "errors": 0
+  },
+  "edit-sampled": {
+   "completion_tokens": 900,
+   "gen_tps": 73.09,
+   "wall_tps": 70.98,
+   "ttft_s": 0.38,
+   "errors": 0
+  },
+  "toolcall-sampled": {
+   "completion_tokens": 600,
+   "gen_tps": 65.85,
+   "wall_tps": 64.68,
+   "ttft_s": 0.18,
+   "errors": 0
+  },
+  "think-sampled": {
+   "completion_tokens": 726,
+   "gen_tps": 62.75,
+   "wall_tps": 61.83,
+   "ttft_s": 0.18,
+   "errors": 0
+  }
+ },
+ "conc": {
+  "2": {
+   "total_tps": 92.94,
+   "wall_s": 8.61,
+   "per_stream_gen_tps": 49.19,
+   "ttft_s_max": 0.349,
+   "errors": 0
+  },
+  "4": {
+   "total_tps": 108.19,
+   "wall_s": 14.79,
+   "per_stream_gen_tps": 28.29,
+   "ttft_s_max": 0.711,
+   "errors": 0
+  }
+ },
+ "quality": {
+  "json_ok": 30,
+  "json_n": 30,
+  "json_bad": [],
+  "tools_ok": 80,
+  "tools_n": 80,
+  "tools_bad": [],
+  "tool_call_wall_s": 0.7
+ }
+}

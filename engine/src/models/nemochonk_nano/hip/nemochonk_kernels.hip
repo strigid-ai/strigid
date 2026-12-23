@@ -94,6 +94,30 @@ __device__ __forceinline__ void Fp4Unpack4(std::uint32_t word, int shift,
   out[3] = f23.y;
 }
 
+/// Applies ggml's 16-entry IQ4_NL codebook
+/// {-127,-104,-83,-65,-49,-35,-22,-10,1,13,25,38,53,69,89,113} to four 4-bit
+/// indices packed in the low nibble of each byte of `nibbles`.
+__device__ __forceinline__ std::uint32_t Iq4NlLookup4(std::uint32_t nibbles) {
+  constexpr std::uint32_t kT0 = 0xBFAD9881u;  // entries 0..3
+  constexpr std::uint32_t kT1 = 0xF6EADDCFu;  // entries 4..7
+  constexpr std::uint32_t kT2 = 0x26190D01u;  // entries 8..11
+  constexpr std::uint32_t kT3 = 0x71594535u;  // entries 12..15
+  const std::uint32_t idx = nibbles & 0x07070707u;
+  const std::uint32_t lo = __builtin_amdgcn_perm(kT1, kT0, idx);
+  const std::uint32_t hi = __builtin_amdgcn_perm(kT3, kT2, idx);
+  const std::uint32_t sel = ((nibbles & 0x08080808u) >> 3) * 0xFFu;
+  return (lo & ~sel) | (hi & sel);
+}
+
+/// Unpacks 16 repacked IQ4_NL nibbles (8 bytes) to 16 signed int8 codebook
+/// values in element order [0..15].
+__device__ __forceinline__ int4 UnpackIq4Nl16(uint2 p) {
+  return make_int4(static_cast<int>(Iq4NlLookup4(p.x & 0x0F0F0F0Fu)),
+                   static_cast<int>(Iq4NlLookup4((p.x >> 4) & 0x0F0F0F0Fu)),
+                   static_cast<int>(Iq4NlLookup4(p.y & 0x0F0F0F0Fu)),
+                   static_cast<int>(Iq4NlLookup4((p.y >> 4) & 0x0F0F0F0Fu)));
+}
+
 // ---- GEMV --------------------------------------------------------------
 
 constexpr int kGemvWaves = 8;
@@ -108,22 +132,23 @@ constexpr int kGemvTokensWide = 8;
 /// it forms the 16-term dot in order, scales it by the block scale and adds
 /// it to its accumulator; the wave then sums its lanes in a fixed tree.
 template<int kTokens, int kRows = kGemvRowsPerWave, int kWaves = kGemvWaves,
-         bool kExact = false>
+         bool kExact = false, bool kIq4Nl = false,
+         bool kStageX = (kTokens >= 3)>
 __global__ __launch_bounds__(kWaves* kWave) void GemvQ8Kernel(
     const std::int8_t* __restrict__ qs, const __half* __restrict__ d, int n,
     int k, int ldq, const float* __restrict__ x, int ldx, float* __restrict__ y,
     int ldy, int rows, int ep) {
-  static_assert(kTokens < 3 || kWaves >= kTokens);
+  static_assert(!kStageX || kWaves >= kTokens);
   const int lane = threadIdx.x % kWave, wave = threadIdx.x / kWave;
   const int row0 = (blockIdx.x * kWaves + wave) * kRows;
   const int t0 = blockIdx.y * kTokens;
   const int nt = kExact ? kTokens : min(kTokens, rows - t0);
   const int kb = k / 32;
-  __shared__ float4 sx[kTokens >= 3 ? kTokens : 1][4][kWave];
+  __shared__ float4 sx[kStageX ? kTokens : 1][4][kWave];
   float acc[kRows][kTokens] = {};
   for (int off0 = 0; off0 < k; off0 += 512) {
     const int off = off0 + lane * 16;
-    if constexpr (kTokens >= 3) {
+    if constexpr (kStageX) {
       if (wave < kTokens && (kExact || wave < nt) && off < k) {
         const float4* xp = reinterpret_cast<const float4*>(
             x + static_cast<std::size_t>(t0 + wave) * ldx + off);
@@ -139,11 +164,17 @@ __global__ __launch_bounds__(kWaves* kWave) void GemvQ8Kernel(
 #pragma unroll
       for (int r = 0; r < kRows; ++r) {
         const int row = min(row0 + r, n - 1);
-        q[r] = *reinterpret_cast<const int4*>(
-            qs + static_cast<std::size_t>(row) * ldq + off);
+        if constexpr (kIq4Nl) {
+          const uint2 pk = *reinterpret_cast<const uint2*>(
+              qs + static_cast<std::size_t>(row) * ldq + (off >> 1));
+          q[r] = UnpackIq4Nl16(pk);
+        } else {
+          q[r] = *reinterpret_cast<const int4*>(
+              qs + static_cast<std::size_t>(row) * ldq + off);
+        }
         sc[r] = __half2float(d[static_cast<std::size_t>(row) * kb + off / 32]);
       }
-      if constexpr (kTokens >= 3) {
+      if constexpr (kStageX) {
         float qw[kRows][16];
 #pragma unroll
         for (int r = 0; r < kRows; ++r) {
@@ -208,7 +239,7 @@ __global__ __launch_bounds__(kWaves* kWave) void GemvQ8Kernel(
         }
       }
     }
-    if constexpr (kTokens >= 3)
+    if constexpr (kStageX)
       __syncthreads();
   }
 #pragma unroll
@@ -4598,6 +4629,34 @@ __global__ void RepackQ8Kernel(const std::uint8_t* __restrict__ raw,
     qs[row * ldq + col + i] = static_cast<std::int8_t>(src[2 + i]);
 }
 
+/// Repacks GGUF block_iq4_nl (2-byte F16 d + 16-byte split low/high nibbles)
+/// into two 8-byte half-blocks per 32 weights so UnpackIq4Nl16 decodes each
+/// 16-element half-block directly into int4 without byte-interleave permutes.
+__global__ void RepackIq4NlKernel(const std::uint8_t* __restrict__ raw,
+                                  std::int8_t* __restrict__ qs,
+                                  __half* __restrict__ d, std::size_t blocks,
+                                  int k, int ldq) {
+  const std::size_t b =
+      static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (b >= blocks)
+    return;
+  const std::size_t kb = static_cast<std::size_t>(k / 32);
+  const std::size_t row = b / kb, blk = b % kb;
+  const std::uint8_t* src = raw + b * 18;
+  d[b] = __ushort_as_half(static_cast<unsigned short>(src[0] | (src[1] << 8)));
+  auto* dst = reinterpret_cast<std::uint8_t*>(qs) + row * ldq + blk * 16;
+  for (int j = 0; j < 4; ++j) {
+    dst[j] = static_cast<std::uint8_t>((src[2 + j] & 0x0Fu) |
+                                       ((src[2 + 4 + j] & 0x0Fu) << 4));
+    dst[4 + j] = static_cast<std::uint8_t>((src[2 + 8 + j] & 0x0Fu) |
+                                           ((src[2 + 12 + j] & 0x0Fu) << 4));
+    dst[8 + j] = static_cast<std::uint8_t>((src[2 + j] >> 4) |
+                                           (src[2 + 4 + j] & 0xF0u));
+    dst[12 + j] = static_cast<std::uint8_t>((src[2 + 8 + j] >> 4) |
+                                            (src[2 + 12 + j] & 0xF0u));
+  }
+}
+
 /// GGUF order (expert, row, block) to Mxfp4Index order.
 __global__ void RepackMxfp4Kernel(const std::uint8_t* __restrict__ raw,
                                   std::uint8_t* __restrict__ qs,
@@ -4664,8 +4723,34 @@ void GemvQ8(hipStream_t s, const Q8Matrix& w, const float* x, int ldx, float* y,
     return;
   const auto run = [&]<int kTokens, int kRows, int kWaves, bool kExact>() {
     const dim3 grid(Blocks(w.n, kWaves * kRows), Blocks(rows, kTokens));
-    GemvQ8Kernel<kTokens, kRows, kWaves, kExact><<<grid, kWaves * kWave, 0, s>>>(
-        w.qs, w.d, w.n, w.k, w.ldq, x, ldx, y, ldy, rows, static_cast<int>(ep));
+    // Short-K 1-row/wave GEMVs (e.g. gdp_out k=1536, latent_up k=768) read at
+    // most 24 KiB of x across <=4 verify tokens, which stays L0-cache resident
+    // without LDS staging or two workgroup barriers per 512-column stripe.
+    const bool no_stage = (kRows == 1 && kTokens >= 3 && kTokens <= 4 &&
+                           w.k <= 1536);
+    if (w.iq4_nl) {
+      if (no_stage)
+        GemvQ8Kernel<kTokens, kRows, kWaves, kExact, true, false>
+            <<<grid, kWaves * kWave, 0, s>>>(w.qs, w.d, w.n, w.k, w.ldq, x, ldx,
+                                             y, ldy, rows,
+                                             static_cast<int>(ep));
+      else
+        GemvQ8Kernel<kTokens, kRows, kWaves, kExact, true, (kTokens >= 3)>
+            <<<grid, kWaves * kWave, 0, s>>>(w.qs, w.d, w.n, w.k, w.ldq, x, ldx,
+                                             y, ldy, rows,
+                                             static_cast<int>(ep));
+    } else {
+      if (no_stage)
+        GemvQ8Kernel<kTokens, kRows, kWaves, kExact, false, false>
+            <<<grid, kWaves * kWave, 0, s>>>(w.qs, w.d, w.n, w.k, w.ldq, x, ldx,
+                                             y, ldy, rows,
+                                             static_cast<int>(ep));
+      else
+        GemvQ8Kernel<kTokens, kRows, kWaves, kExact, false, (kTokens >= 3)>
+            <<<grid, kWaves * kWave, 0, s>>>(w.qs, w.d, w.n, w.k, w.ldq, x, ldx,
+                                             y, ldy, rows,
+                                             static_cast<int>(ep));
+    }
   };
   // On Strix Halo gfx1151 (40 CUs), narrow projections such as latent_down
   // (n=768, 33x/step) and idx_q_b (n=512, 8x/step) launch only 48 or 32 blocks
@@ -4797,6 +4882,8 @@ void GemvDense(hipStream_t s, const DenseMatrix& w, const float* x, int ldx,
 
 void EmbedQ8(hipStream_t s, const Q8Matrix& w, const std::int32_t* ids,
              int rows, float* streams, int copies) {
+  if (w.iq4_nl)
+    throw std::logic_error("nemochonk: EmbedQ8 expects Q8_0");
   if (rows > 0)
     EmbedQ8Kernel<<<rows, 256, 0, s>>>(w.qs, w.d, w.k, w.ldq, ids, streams,
                                        copies);
@@ -5332,6 +5419,13 @@ void RepackQ8(hipStream_t s, const void* raw, std::int8_t* qs, __half* d,
               std::size_t blocks, int k, int ldq) {
   if (blocks > 0)
     RepackQ8Kernel<<<Blocks(blocks, 256), 256, 0, s>>>(
+        static_cast<const std::uint8_t*>(raw), qs, d, blocks, k, ldq);
+}
+
+void RepackIq4Nl(hipStream_t s, const void* raw, std::int8_t* qs, __half* d,
+                 std::size_t blocks, int k, int ldq) {
+  if (blocks > 0)
+    RepackIq4NlKernel<<<Blocks(blocks, 256), 256, 0, s>>>(
         static_cast<const std::uint8_t*>(raw), qs, d, blocks, k, ldq);
 }
 

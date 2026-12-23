@@ -25,10 +25,11 @@ using TreeTopo = strigid::StrigidTreeTopo;
 struct Q8Matrix {
   const std::int8_t* qs{nullptr};
   const __half* d{nullptr};
-  int n{0};    // rows (outputs)
-  int k{0};    // columns (inputs), a multiple of 32
-  int ldq{0};  // bytes between rows of qs (>= k; padded off DRAM channel
-               // strides, see Q8RowStride)
+  int n{0};          // rows (outputs)
+  int k{0};          // columns (inputs), a multiple of 32
+  int ldq{0};        // bytes between rows of qs (>= k or >= k/2 for iq4_nl;
+                     // padded off DRAM channel strides)
+  bool iq4_nl{false};
 };
 
 /// Row stride of a repacked Q8 matrix with `k` columns: k, plus 256 bytes
@@ -36,6 +37,14 @@ struct Q8Matrix {
 /// the same DRAM channel.
 [[nodiscard]] constexpr int Q8RowStride(int k) {
   return k % 1024 == 0 ? k + 256 : k;
+}
+
+/// Row stride (in bytes) of a repacked IQ4_NL matrix with `k` columns:
+/// k / 2 bytes, plus 256 bytes when k / 2 is a multiple of 512, keeping row
+/// starts on odd multiples of 256 bytes across all 16 DRAM channels.
+[[nodiscard]] constexpr int Iq4NlRowStride(int k) {
+  const int bytes = k / 2;
+  return bytes % 512 == 0 ? bytes + 256 : bytes;
 }
 
 /// Repacked MXFP4 experts are stored chunk-major: block b (32 values) of
@@ -384,6 +393,10 @@ void TopRows(hipStream_t s, const float* x, int ld, int n, int rows, int k,
 /// stride ldq) and d.
 void RepackQ8(hipStream_t s, const void* raw, std::int8_t* qs, __half* d,
               std::size_t blocks, int k, int ldq);
+/// Repacks raw IQ4_NL blocks (18 bytes: F16 scale, 16 nibble bytes) into a
+/// Q8Matrix's arrays (iq4_nl = true, row stride ldq = Iq4NlRowStride(k)).
+void RepackIq4Nl(hipStream_t s, const void* raw, std::int8_t* qs, __half* d,
+                 std::size_t blocks, int k, int ldq);
 /// Repacks raw MXFP4 blocks (17 bytes: E8M0, 16 nibble bytes) into SoA.
 void RepackMxfp4(hipStream_t s, const void* raw, std::uint8_t* qs,
                  std::uint8_t* e, std::size_t blocks, int n, int k);
