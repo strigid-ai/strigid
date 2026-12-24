@@ -1,0 +1,13 @@
+[strigid-ppl-eval] label=wikitext2_prefill_iq4nl_aggressive mode=prefill chunks=572 chunk_len=512 chunked_tokens=292864 scored_positions=292292 load=35.8s
+  [wikitext2_prefill_iq4nl_aggressive] 64/572 chunks (11.2%) elapsed=27.5s (1192.4 tok/s)
+  [wikitext2_prefill_iq4nl_aggressive] 128/572 chunks (22.4%) elapsed=54.9s (1193.6 tok/s)
+  [wikitext2_prefill_iq4nl_aggressive] 192/572 chunks (33.6%) elapsed=82.7s (1189.3 tok/s)
+  [wikitext2_prefill_iq4nl_aggressive] 256/572 chunks (44.8%) elapsed=110.7s (1184.2 tok/s)
+  [wikitext2_prefill_iq4nl_aggressive] 320/572 chunks (55.9%) elapsed=138.6s (1182.0 tok/s)
+  [wikitext2_prefill_iq4nl_aggressive] 384/572 chunks (67.1%) elapsed=166.6s (1179.8 tok/s)
+  [wikitext2_prefill_iq4nl_aggressive] 448/572 chunks (78.3%) elapsed=194.5s (1179.0 tok/s)
+  [wikitext2_prefill_iq4nl_aggressive] 512/572 chunks (89.5%) elapsed=222.6s (1177.9 tok/s)
+  [wikitext2_prefill_iq4nl_aggressive] 572/572 chunks (100.0%) elapsed=249.8s (1172.3 tok/s)
+SUMMARY [wikitext2_prefill_iq4nl_aggressive | mode=prefill | chunks=572 x 512 = 292864 tok | 249.8 s (1170.0 tok/s)]
+  full_chunk               pos=292292  PPL=8.621554  NLL=2.154265  top1_gt=54.37%  | dPPL=+0.064368 (+0.7522%)  KL_mean=1.542908e-02  KL_p99=1.224694e-01  top1_agree=94.1928%
+  second_half_ctx_warmed   pos=146432  PPL=6.727098  NLL=1.906144  top1_gt=57.03%  | dPPL=+0.045301 (+0.6780%)  KL_mean=1.373898e-02  KL_p99=1.105170e-01  top1_agree=94.6712%

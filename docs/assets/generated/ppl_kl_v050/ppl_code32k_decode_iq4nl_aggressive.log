@@ -1,0 +1,6 @@
+[strigid-ppl-eval] label=code32k_decode_iq4nl_aggressive mode=decode chunks=64 chunk_len=512 chunked_tokens=32768 scored_positions=32704 load=29.8s
+  [code32k_decode_iq4nl_aggressive] 32/64 chunks (50.0%) elapsed=104.4s (156.6 tok/s)
+  [code32k_decode_iq4nl_aggressive] 64/64 chunks (100.0%) elapsed=208.0s (157.2 tok/s)
+SUMMARY [code32k_decode_iq4nl_aggressive | mode=decode | chunks=64 x 512 = 32768 tok | 208.0 s (157.2 tok/s)]
+  full_chunk               pos=32704  PPL=3.766733  NLL=1.326208  top1_gt=72.99%  | dPPL=+0.007342 (+0.1953%)  KL_mean=1.653420e-02  KL_p99=1.446054e-01  top1_agree=95.5724%
+  second_half_ctx_warmed   pos=16384  PPL=2.458219  NLL=0.899437  top1_gt=79.65%  | dPPL=+0.004824 (+0.1966%)  KL_mean=1.340614e-02  KL_p99=1.303133e-01  top1_agree=96.3745%

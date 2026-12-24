@@ -1,0 +1,6 @@
+[strigid-ppl-eval] label=code32k_decode_q8_0 mode=decode chunks=64 chunk_len=512 chunked_tokens=32768 scored_positions=32704 load=52.2s
+  [code32k_decode_q8_0] 32/64 chunks (50.0%) elapsed=105.8s (154.6 tok/s)
+  [code32k_decode_q8_0] 64/64 chunks (100.0%) elapsed=210.8s (155.1 tok/s)
+SUMMARY [code32k_decode_q8_0 | mode=decode | chunks=64 x 512 = 32768 tok | 210.9 s (155.1 tok/s)]
+  full_chunk               pos=32704  PPL=3.759391  NLL=1.324257  top1_gt=73.12%
+  second_half_ctx_warmed   pos=16384  PPL=2.453394  NLL=0.897473  top1_gt=79.82%

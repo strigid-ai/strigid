@@ -748,12 +748,12 @@
 
       <div class="sub-metrics">
         <div class="sub-metric-item">
-          <span class="sm-k">MTP Speculation &amp; Draft Yield</span>
-          <span class="sm-v"><span class="mono">54.22%</span> Accept (<span class="mono">2.37</span> tok/step · <span class="mono">+1.09 pp</span>)</span>
+          <span class="sm-k">Pure-AR PPL &amp; 262k-Vocab KL vs Q8_0</span>
+          <span class="sm-v"><span class="mono">+0.68%</span> Wiki · <span class="mono">+0.20%</span> Code · <span class="mono">0.0137</span> KL · <span class="mono">95%</span> Top-1</span>
         </div>
         <div class="sub-metric-item">
-          <span class="sm-k">Agent Reliability &amp; Structured Output</span>
-          <span class="sm-v"><span class="mono">30/30</span> JSON · <span class="mono">80/80</span> Tools (<span class="mono">0.63 s</span> med)</span>
+          <span class="sm-k">MTP Yield &amp; Structured Output</span>
+          <span class="sm-v"><span class="mono">54.22%</span> MTP · <span class="mono">30/30</span> JSON · <span class="mono">80/80</span> Tools (<span class="mono">0.63 s</span>)</span>
         </div>
       </div>
     </div>
@@ -804,7 +804,7 @@
       </div>
 
       <div class="rf-note">
-        <span><strong>Direct BF16 → IQ4_NL:</strong> 200 trunk dense/GDP tensors in 4.5-bit <code>IQ4_NL</code> (<code>-5.8 ms/step</code>) with routers, MQA KV, <code>ScreenHead</code> &amp; MTP kept in <code>Q8_0</code>.</span>
+        <span><strong>Direct BF16 → IQ4_NL Fidelity:</strong> 200 trunk dense/GDP tensors in 4.5-bit <code>IQ4_NL</code> (WikiText-2 PPL <code>6.68 → 6.73</code>, Code PPL <code>2.453 → 2.458</code>, p99 KL <code>0.111</code>).</span>
         <span class="badge badge-green">0 Double-Quant</span>
       </div>
     </div>

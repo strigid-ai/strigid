@@ -81,7 +81,18 @@ Measured end-to-end on client wall-clock over streaming HTTP on an AMD Ryzen AI 
 | `mqa_out` / `gdp_out` (`k <= 1536` un-staged) | `3,072 x 4,096` / `3,072 x 1,536` | `68.2` / `24.8 us` | **`38.2` / `15.8 us`** | **`1.77x` / `1.79x`** & **`1.66x` / `1.57x`** (`-0.53 ms`/step) |
 | `head` (`Q8_0` LM head) / `latent_up` (`Q8_0` fix) | `262,144 x 3,072` / `3,072 x 768` | `3,607.0` / `14.4 us` | *(kept `Q8_0`)* | **`237.2 GB/s` (`92.7%`)** & **`2.08x`** (`29.9 → 14.4 us` @ `r=3`) |
 
-Full raw JSON summaries and parity logs are tracked in [`docs/assets/generated/`](docs/assets/generated/) and analysed in [`docs/2026-12-23-strigid-iq4nl-mixed-dense-benchmarks.md`](docs/2026-12-23-strigid-iq4nl-mixed-dense-benchmarks.md), [`docs/2026-12-22-strigid-v04-gfx1151-benchmark-results.md`](docs/2026-12-22-strigid-v04-gfx1151-benchmark-results.md), and [`docs/2026-12-21-strigid-v03-gfx1151-benchmark-results.md`](docs/2026-12-21-strigid-v03-gfx1151-benchmark-results.md).
+Full raw JSON summaries and parity logs are tracked in [`docs/assets/generated/`](docs/assets/generated/) and analysed in [`docs/2026-12-24-strigid-v050-ppl-kl-evaluation.md`](docs/2026-12-24-strigid-v050-ppl-kl-evaluation.md), [`docs/2026-12-23-strigid-iq4nl-mixed-dense-benchmarks.md`](docs/2026-12-23-strigid-iq4nl-mixed-dense-benchmarks.md), [`docs/2026-12-22-strigid-v04-gfx1151-benchmark-results.md`](docs/2026-12-22-strigid-v04-gfx1151-benchmark-results.md), and [`docs/2026-12-21-strigid-v03-gfx1151-benchmark-results.md`](docs/2026-12-21-strigid-v03-gfx1151-benchmark-results.md).
+
+### Paired Pure-AR Perplexity & Full-262k-Vocab KL Divergence (`Q8_0` vs `Aggressive IQ4_NL`)
+
+Evaluated with the exact same `v0.5.0` binary (`/usr/local/bin/strigid-ppl-eval`, [`tools/run-strigid-ppl-kl-eval.sh`](tools/run-strigid-ppl-kl-eval.sh)) in pure trunk-only autoregressive mode (`speculative/MTP = off`, `ScreenHead = off`, full unscreened `262,144`-wide `float32` logits accumulated in IEEE-754 `FP64` on GPU; see [`docs/2026-12-24-strigid-v050-ppl-kl-evaluation.md`](docs/2026-12-24-strigid-v050-ppl-kl-evaluation.md) and [`docs/assets/generated/ppl_kl_v050/`](docs/assets/generated/ppl_kl_v050/)):
+
+| Corpus (`Chunks × Ctx`, Scored Window) | `Q8_0` PPL | `Aggressive IQ4_NL` PPL | `ΔPPL` (Abs / `%`) | Mean `KL(P_Q8 \|\| P_IQ4)` | `p99` `KL(P_Q8 \|\| P_IQ4)` | Top-1 Agreement |
+|---|---:|---:|---:|---:|---:|---:|
+| **WikiText-2 Test** (`572 × 512` = `292,864` tok, ctx-warmed `[256..511]`) | `6.6818` | **`6.7271`** | **`+0.0453` (`+0.68%`)** | **`0.0137` nats** | **`0.1105` nats** | **`94.67%`** |
+| **WikiText-2 Test** (`572 × 512` = `292,864` tok, full-chunk `[1..511]`) | `8.5572` | **`8.6216`** | **`+0.0644` (`+0.75%`)** | **`0.0154` nats** | **`0.1225` nats** | **`94.19%`** |
+| **Systems Code `code32k`** (`64 × 512` = `32,768` tok, `rows=1` AR, ctx-warmed) | `2.4534` | **`2.4582`** | **`+0.0048` (`+0.20%`)** | **`0.0134` nats** | **`0.1303` nats** | **`96.37%`** |
+| **Systems Code `code32k`** (`64 × 512` = `32,768` tok, `rows=1` AR, full-chunk) | `3.7594` | **`3.7667`** | **`+0.0073` (`+0.20%`)** | **`0.0165` nats** | **`0.1446` nats** | **`95.57%`** |
 
 ---
 
@@ -140,6 +151,7 @@ python3 tools/strigid-verify-suite.py \
 |---|---|
 | [`docs/strix-halo-build-and-benchmark-guide.md`](docs/strix-halo-build-and-benchmark-guide.md) | Step-by-step BIOS/kernel `120 GiB` GTT setup, Hugging Face weight staging (`MXFP4-IQ4NL-Aggressive-MTP`, `MXFP4-Q8_0-MTP`, & Unsloth `UD-Q4_K_XL`), `.sngram` builder, and Quadlet deployment |
 | [`docs/architecture-and-roadmap.md`](docs/architecture-and-roadmap.md) | Clean-room architecture, `gfx1151` `IQ4_NL` / `Q8_0` / `MXFP4` HIP kernel optimisations, 4-tier speculative decoding, and `StrigidMemoryArbiter` design |
+| [`docs/2026-12-24-strigid-v050-ppl-kl-evaluation.md`](docs/2026-12-24-strigid-v050-ppl-kl-evaluation.md) | Paired pure-AR `Q8_0` vs `Aggressive IQ4_NL` Perplexity & full-262k-vocab `FP64` `KL(P_Q8 \|\| P_IQ4)` report (`+0.68%` WikiText-2 ΔPPL, `+0.20%` Code ΔPPL, `0.0134–0.0137` mean KL, `94.7–96.4%` top-1 agreement) |
 | [`docs/2026-12-23-strigid-iq4nl-mixed-dense-benchmarks.md`](docs/2026-12-23-strigid-iq4nl-mixed-dense-benchmarks.md) | 3-arm `Q8_0` vs `Safe IQ4_NL` vs `Aggressive IQ4_NL` (`v0.5.0`) benchmark report (`+16.3% – +21.1%` median decode, `122.7 tok/s` `conc=4`, `54.22%` MTP acceptance) |
 | [`docs/2026-12-22-strigid-v04-gfx1151-benchmark-results.md`](docs/2026-12-22-strigid-v04-gfx1151-benchmark-results.md) | Controlled `v0.3.1 → v0.4.0` before-and-after evaluation (`+8.5% – +10.9%` cold prefill, `+7.1%` `conc=2` to `101.3 tok/s`, `+5.1%` sampled code, `4/4` byte-exact greedy parity) |
 | [`docs/2026-12-21-strigid-v03-gfx1151-benchmark-results.md`](docs/2026-12-21-strigid-v03-gfx1151-benchmark-results.md) | Full `v0.3.0` / `v0.3.1` Strix Halo benchmark report, `strigid-gemv-bench` kernel timings, and greedy parity tables |
