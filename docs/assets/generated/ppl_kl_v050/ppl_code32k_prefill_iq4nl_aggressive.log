@@ -1,0 +1,5 @@
+[strigid-ppl-eval] label=code32k_prefill_iq4nl_aggressive mode=prefill chunks=64 chunk_len=512 chunked_tokens=32768 scored_positions=32704 load=34.4s
+  [code32k_prefill_iq4nl_aggressive] 64/64 chunks (100.0%) elapsed=27.5s (1191.8 tok/s)
+SUMMARY [code32k_prefill_iq4nl_aggressive | mode=prefill | chunks=64 x 512 = 32768 tok | 27.5 s (1189.5 tok/s)]
+  full_chunk               pos=32704  PPL=3.767680  NLL=1.326459  top1_gt=72.98%  | dPPL=+0.008940 (+0.2378%)  KL_mean=1.657824e-02  KL_p99=1.467842e-01  top1_agree=95.6183%
+  second_half_ctx_warmed   pos=16384  PPL=2.457915  NLL=0.899314  top1_gt=79.63%  | dPPL=+0.004358 (+0.1776%)  KL_mean=1.347774e-02  KL_p99=1.314927e-01  top1_agree=96.4600%

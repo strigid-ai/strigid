@@ -1,0 +1,93 @@
+{
+  "label": "wikitext2_prefill_iq4nl_aggressive",
+  "model_path": "/models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf",
+  "text_path": "/work/wiki.test.raw",
+  "ids_path": "",
+  "mode": "prefill",
+  "speculative_mtp": false,
+  "logits_screened": false,
+  "vocab_size": 262144,
+  "bos_per_chunk": true,
+  "raw_input_bytes": 1290590,
+  "total_corpus_tokens": 292914,
+  "chunk_length": 512,
+  "evaluated_chunks": 572,
+  "chunked_tokens": 292864,
+  "batch_chunks": 1,
+  "weight_bytes": 53015573760,
+  "load_seconds": 35.82323927,
+  "eval_seconds": 249.8146883,
+  "throughput_tok_per_s": 1170.035285,
+  "metrics": {
+    "full_chunk": {
+      "window": "full_chunk",
+      "first_target_offset": 1,
+      "scored_positions": 292292,
+      "mean_nll_nats": 2.154265387,
+      "ppl": 8.62155435,
+      "mean_entropy_nats": 1.945559001,
+      "target_top1_accuracy": 0.5436755026,
+      "ref_mean_nll_nats": 2.146771425,
+      "ref_ppl": 8.557186233,
+      "delta_nll_nats": 0.007493962443,
+      "delta_nll_chunk_se": 0.000386949699,
+      "delta_ppl_abs": 0.06436811713,
+      "delta_ppl_pct": 0.7522112454,
+      "kl_ref_to_cur_nats": {
+        "mean": 0.01542908229,
+        "std": 0.03716391761,
+        "p50": 0.008254603479,
+        "p90": 0.03357511914,
+        "p95": 0.05085084056,
+        "p99": 0.122469354,
+        "p999": 0.365640042,
+        "max": 7.242461252
+      },
+      "kl_cur_to_ref_nats": {
+        "mean": 0.01553969796,
+        "p99": 0.1239006529,
+        "max": 8.256978327
+      },
+      "top1_agreement_count": 275318,
+      "top1_agreement_rate": 0.9419279351,
+      "top1_agreement_pct": 94.19279351,
+      "ref_target_top1_accuracy": 0.5454408605,
+      "mean_abs_dlogit_at_ref_top1": 0.2025956557
+    },
+    "second_half_ctx_warmed": {
+      "window": "second_half_ctx_warmed",
+      "first_target_offset": 256,
+      "scored_positions": 146432,
+      "mean_nll_nats": 1.906143787,
+      "ppl": 6.727097592,
+      "mean_entropy_nats": 1.729098619,
+      "target_top1_accuracy": 0.5702783545,
+      "ref_mean_nll_nats": 1.899386831,
+      "ref_ppl": 6.681796117,
+      "delta_nll_nats": 0.006756955253,
+      "delta_nll_chunk_se": 0.0005330338177,
+      "delta_ppl_abs": 0.04530147504,
+      "delta_ppl_pct": 0.6779834978,
+      "kl_ref_to_cur_nats": {
+        "mean": 0.01373897726,
+        "std": 0.03466266812,
+        "p50": 0.00722817807,
+        "p90": 0.03015399743,
+        "p95": 0.04535324365,
+        "p99": 0.1105170466,
+        "p999": 0.3343527941,
+        "max": 6.459750772
+      },
+      "kl_cur_to_ref_nats": {
+        "mean": 0.01386603806,
+        "p99": 0.1104960449,
+        "max": 8.256978327
+      },
+      "top1_agreement_count": 138629,
+      "top1_agreement_rate": 0.9467124672,
+      "top1_agreement_pct": 94.67124672,
+      "ref_target_top1_accuracy": 0.5724226945,
+      "mean_abs_dlogit_at_ref_top1": 0.2035352888
+    }
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "label": "selfcheck_q8_read",
+  "model_path": "/models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf",
+  "text_path": "/work/wiki.test.raw",
+  "ids_path": "",
+  "mode": "decode",
+  "speculative_mtp": false,
+  "logits_screened": false,
+  "vocab_size": 262144,
+  "bos_per_chunk": true,
+  "raw_input_bytes": 1290590,
+  "total_corpus_tokens": 292914,
+  "chunk_length": 512,
+  "evaluated_chunks": 8,
+  "chunked_tokens": 4096,
+  "batch_chunks": 8,
+  "weight_bytes": 54299030784,
+  "load_seconds": 28.5566379,
+  "eval_seconds": 26.35590897,
+  "throughput_tok_per_s": 155.1075322,
+  "metrics": {
+    "full_chunk": {
+      "window": "full_chunk",
+      "first_target_offset": 1,
+      "scored_positions": 4088,
+      "mean_nll_nats": 2.225060145,
+      "ppl": 9.254039367,
+      "mean_entropy_nats": 2.051474508,
+      "target_top1_accuracy": 0.5337573386,
+      "ref_mean_nll_nats": 2.225060145,
+      "ref_ppl": 9.254039367,
+      "delta_nll_nats": 0,
+      "delta_nll_chunk_se": 0,
+      "delta_ppl_abs": 0,
+      "delta_ppl_pct": 0,
+      "kl_ref_to_cur_nats": {
+        "mean": 0,
+        "std": 0,
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 0,
+        "p999": 0,
+        "max": 0
+      },
+      "kl_cur_to_ref_nats": {
+        "mean": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "top1_agreement_count": 4088,
+      "top1_agreement_rate": 1,
+      "top1_agreement_pct": 100,
+      "ref_target_top1_accuracy": 0.5337573386,
+      "mean_abs_dlogit_at_ref_top1": 0
+    },
+    "second_half_ctx_warmed": {
+      "window": "second_half_ctx_warmed",
+      "first_target_offset": 256,
+      "scored_positions": 2048,
+      "mean_nll_nats": 1.861720351,
+      "ppl": 6.434797366,
+      "mean_entropy_nats": 1.665071395,
+      "target_top1_accuracy": 0.5834960938,
+      "ref_mean_nll_nats": 1.861720351,
+      "ref_ppl": 6.434797366,
+      "delta_nll_nats": 0,
+      "delta_nll_chunk_se": 0,
+      "delta_ppl_abs": 0,
+      "delta_ppl_pct": 0,
+      "kl_ref_to_cur_nats": {
+        "mean": 0,
+        "std": 0,
+        "p50": 0,
+        "p90": 0,
+        "p95": 0,
+        "p99": 0,
+        "p999": 0,
+        "max": 0
+      },
+      "kl_cur_to_ref_nats": {
+        "mean": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "top1_agreement_count": 2048,
+      "top1_agreement_rate": 1,
+      "top1_agreement_pct": 100,
+      "ref_target_top1_accuracy": 0.5834960938,
+      "mean_abs_dlogit_at_ref_top1": 0
+    }
+  }
+}

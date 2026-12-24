@@ -1,0 +1,41 @@
+{
+  "label": "selfcheck_q8_write",
+  "model_path": "/models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf",
+  "text_path": "/work/wiki.test.raw",
+  "ids_path": "",
+  "mode": "decode",
+  "speculative_mtp": false,
+  "logits_screened": false,
+  "vocab_size": 262144,
+  "bos_per_chunk": true,
+  "raw_input_bytes": 1290590,
+  "total_corpus_tokens": 292914,
+  "chunk_length": 512,
+  "evaluated_chunks": 8,
+  "chunked_tokens": 4096,
+  "batch_chunks": 8,
+  "weight_bytes": 54299030784,
+  "load_seconds": 37.53250752,
+  "eval_seconds": 25.7274367,
+  "throughput_tok_per_s": 158.8965137,
+  "metrics": {
+    "full_chunk": {
+      "window": "full_chunk",
+      "first_target_offset": 1,
+      "scored_positions": 4088,
+      "mean_nll_nats": 2.225060145,
+      "ppl": 9.254039367,
+      "mean_entropy_nats": 2.051474508,
+      "target_top1_accuracy": 0.5337573386
+    },
+    "second_half_ctx_warmed": {
+      "window": "second_half_ctx_warmed",
+      "first_target_offset": 256,
+      "scored_positions": 2048,
+      "mean_nll_nats": 1.861720351,
+      "ppl": 6.434797366,
+      "mean_entropy_nats": 1.665071395,
+      "target_top1_accuracy": 0.5834960938
+    }
+  }
+}

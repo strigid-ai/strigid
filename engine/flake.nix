@@ -895,6 +895,7 @@
             iron = null;
             loomRuntime = null;
           }).overrideAttrs (old: {
+            buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.${system}.openssl ];
             cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DGUFO_EXTENSIONS=nemochonk_nano" ];
             doInstallCheck = true;
             installCheckPhase = ''

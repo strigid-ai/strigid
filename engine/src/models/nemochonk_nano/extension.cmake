@@ -116,6 +116,21 @@ gufo_extension_target(
   LINK_LIBRARIES gufo_nemochonk_nano_hip hip::host
 )
 
+# GPU tool: paired pure-AR full-vocabulary FP64 Perplexity & KL-divergence
+# evaluator (speculative/MTP off, ScreenHead off).
+gufo_extension_target(
+  NAME nemochonk_nano_ppl_eval
+  SOURCES tests/oracle/nemochonk_ppl_eval.cpp
+  LINK_LIBRARIES gufo_nemochonk_nano_hip hip::host Threads::Threads
+)
+if(TARGET nemochonk_nano_ppl_eval)
+  gufo_extension_hip_sources(nemochonk_nano_ppl_eval
+    SOURCES tests/oracle/nemochonk_ppl_kernels.hip
+  )
+  target_compile_options(nemochonk_nano_ppl_eval PRIVATE
+    $<$<COMPILE_LANGUAGE:HIP>:${GUFO_CLANG_OPTION}-O3;-Wno-unused-command-line-argument>)
+endif()
+
 # GPU tool: MTP speculative decoding == greedy decoding, chunk-invariant
 # drafts, acceptance and speed.
 gufo_extension_target(

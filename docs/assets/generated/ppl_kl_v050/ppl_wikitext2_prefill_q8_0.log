@@ -1,0 +1,13 @@
+[strigid-ppl-eval] label=wikitext2_prefill_q8_0 mode=prefill chunks=572 chunk_len=512 chunked_tokens=292864 scored_positions=292292 load=22.0s
+  [wikitext2_prefill_q8_0] 64/572 chunks (11.2%) elapsed=24.2s (1355.6 tok/s)
+  [wikitext2_prefill_q8_0] 128/572 chunks (22.4%) elapsed=52.1s (1258.8 tok/s)
+  [wikitext2_prefill_q8_0] 192/572 chunks (33.6%) elapsed=79.6s (1234.3 tok/s)
+  [wikitext2_prefill_q8_0] 256/572 chunks (44.8%) elapsed=107.4s (1220.4 tok/s)
+  [wikitext2_prefill_q8_0] 320/572 chunks (55.9%) elapsed=134.9s (1214.6 tok/s)
+  [wikitext2_prefill_q8_0] 384/572 chunks (67.1%) elapsed=162.2s (1212.4 tok/s)
+  [wikitext2_prefill_q8_0] 448/572 chunks (78.3%) elapsed=189.4s (1211.3 tok/s)
+  [wikitext2_prefill_q8_0] 512/572 chunks (89.5%) elapsed=277.2s (945.6 tok/s)
+  [wikitext2_prefill_q8_0] 572/572 chunks (100.0%) elapsed=510.1s (574.2 tok/s)
+SUMMARY [wikitext2_prefill_q8_0 | mode=prefill | chunks=572 x 512 = 292864 tok | 513.9 s (568.8 tok/s)]
+  full_chunk               pos=292292  PPL=8.557186  NLL=2.146771  top1_gt=54.54%
+  second_half_ctx_warmed   pos=146432  PPL=6.681796  NLL=1.899387  top1_gt=57.24%

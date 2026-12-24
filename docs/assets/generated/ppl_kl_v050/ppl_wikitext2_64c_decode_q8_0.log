@@ -1,0 +1,6 @@
+[strigid-ppl-eval] label=wikitext2_64c_decode_q8_0 mode=decode chunks=64 chunk_len=512 chunked_tokens=32768 scored_positions=32704 load=19.3s
+  [wikitext2_64c_decode_q8_0] 32/64 chunks (50.0%) elapsed=103.6s (157.9 tok/s)
+  [wikitext2_64c_decode_q8_0] 64/64 chunks (100.0%) elapsed=205.8s (158.9 tok/s)
+SUMMARY [wikitext2_64c_decode_q8_0 | mode=decode | chunks=64 x 512 = 32768 tok | 205.9 s (158.9 tok/s)]
+  full_chunk               pos=32704  PPL=8.658564  NLL=2.158549  top1_gt=54.26%
+  second_half_ctx_warmed   pos=16384  PPL=6.681048  NLL=1.899275  top1_gt=57.14%

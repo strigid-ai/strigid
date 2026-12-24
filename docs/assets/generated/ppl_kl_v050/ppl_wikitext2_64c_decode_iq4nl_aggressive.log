@@ -1,0 +1,6 @@
+[strigid-ppl-eval] label=wikitext2_64c_decode_iq4nl_aggressive mode=decode chunks=64 chunk_len=512 chunked_tokens=32768 scored_positions=32704 load=32.8s
+  [wikitext2_64c_decode_iq4nl_aggressive] 32/64 chunks (50.0%) elapsed=102.2s (160.1 tok/s)
+  [wikitext2_64c_decode_iq4nl_aggressive] 64/64 chunks (100.0%) elapsed=203.0s (161.1 tok/s)
+SUMMARY [wikitext2_64c_decode_iq4nl_aggressive | mode=decode | chunks=64 x 512 = 32768 tok | 203.0 s (161.1 tok/s)]
+  full_chunk               pos=32704  PPL=8.733949  NLL=2.167218  top1_gt=53.98%  | dPPL=+0.075385 (+0.8706%)  KL_mean=1.579851e-02  KL_p99=1.285980e-01  top1_agree=94.0588%
+  second_half_ctx_warmed   pos=16384  PPL=6.726574  NLL=1.906066  top1_gt=56.99%  | dPPL=+0.045526 (+0.6814%)  KL_mean=1.410207e-02  KL_p99=1.142655e-01  top1_agree=94.2688%

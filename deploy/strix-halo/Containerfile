@@ -57,17 +57,35 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
           /src/engine/src/models/nemochonk_nano/tests/bench/nemochonk_gemv_bench.cpp \
           /src/engine/src/models/nemochonk_nano/hip/nemochonk_kernels.hip \
           /src/engine/src/models/nemochonk_nano/hip/nemochonk_prefill.hip \
-          -o /tmp/strigid-gemv-bench \
+          -o /tmp/strigid-gemv-bench && \
+        ( \
+          mkdir -p /tmp/ppl-work && cd /tmp/ppl-work && \
+          cp -a /src/engine /tmp/ppl-work/engine && \
+          cd /tmp/ppl-work/engine && \
+          eval "$preConfigure" && \
+          eval "cmake -B /tmp/build-ppl -S /tmp/ppl-work/engine -GNinja ${cmakeFlags} -DBUILD_TESTING=ON -DGUFO_EXTENSIONS=nemochonk_nano -DCMAKE_HIP_STANDARD_LIBRARIES=\"-lstdc++ -lm\"" && \
+          ninja -C /tmp/build-ppl nemochonk_nano_ppl_eval && \
+          cp -a /tmp/build-ppl/extensions/build/nemochonk_nano/build/nemochonk_nano_ppl_eval /tmp/strigid-ppl-eval \
+        ) && \
+        rm -rf /tmp/build-ppl /tmp/ppl-work && \
+        ldd /tmp/strigid-gemv-bench /tmp/strigid-ppl-eval /tmp/strigid-ngram-build /tmp/strigid-tokenize /tmp/strigid-quantize-dense \
+          | awk "/\/nix\/store\//{print \$3}" | sort -u > /tmp/extra-store-paths.txt && \
+        STRIGID_STORE="$(readlink -f /tmp/strigid-out)" && \
+        sed "\$d" "${STRIGID_STORE}/bin/gufo" > /tmp/strigid-ppl-eval.wrap && \
+        printf "exec -a \"\$0\" /usr/local/bin/.strigid-ppl-eval-wrapped \"\$@\"\n" >> /tmp/strigid-ppl-eval.wrap && \
+        chmod +x /tmp/strigid-ppl-eval.wrap \
       ' && \
     mkdir -p /stage/nix/store /stage/usr/local/bin && \
     cp -a $(nix-store -qR /tmp/strigid-out) /stage/nix/store/ && \
-    for p in $(ldd /tmp/strigid-gemv-bench /tmp/strigid-ngram-build /tmp/strigid-tokenize /tmp/strigid-quantize-dense | awk '/\/nix\/store\//{print $3}' | sort -u); do \
+    for p in $(cat /tmp/extra-store-paths.txt); do \
       cp -a $(nix-store -qR "$p") /stage/nix/store/; \
     done && \
     cp -a /tmp/strigid-ngram-build /stage/usr/local/bin/strigid-ngram-build && \
     cp -a /tmp/strigid-tokenize /stage/usr/local/bin/strigid-tokenize && \
     cp -a /tmp/strigid-quantize-dense /stage/usr/local/bin/strigid-quantize-dense && \
     cp -a /tmp/strigid-gemv-bench /stage/usr/local/bin/strigid-gemv-bench && \
+    cp -a /tmp/strigid-ppl-eval /stage/usr/local/bin/.strigid-ppl-eval-wrapped && \
+    cp -a /tmp/strigid-ppl-eval.wrap /stage/usr/local/bin/strigid-ppl-eval && \
     STRIGID_STORE="$(readlink -f /tmp/strigid-out)" && \
     ln -sf "${STRIGID_STORE}/bin/gufo" /stage/usr/local/bin/gufo && \
     ln -sf "${STRIGID_STORE}/bin/gufo" /stage/usr/local/bin/strigid
