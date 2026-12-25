@@ -1,0 +1,86 @@
+{
+  "greedy": {
+    "1": {
+      "concurrency": 1,
+      "total_completion_tokens": 400,
+      "median_per_stream_gen_tps": 109.46,
+      "ttft_s_max": 0.124,
+      "server_wall_s": 3.768,
+      "wall_aggregate_tps": 106.16,
+      "sustained_decode_aggregate_tps": 109.0,
+      "mean_acceptance_pct": 66.3
+    },
+    "2": {
+      "concurrency": 2,
+      "total_completion_tokens": 800,
+      "median_per_stream_gen_tps": 83.57,
+      "ttft_s_max": 0.236,
+      "server_wall_s": 5.123,
+      "wall_aggregate_tps": 156.16,
+      "sustained_decode_aggregate_tps": 166.3,
+      "mean_acceptance_pct": 72.8
+    },
+    "4": {
+      "concurrency": 4,
+      "total_completion_tokens": 1600,
+      "median_per_stream_gen_tps": 50.64,
+      "ttft_s_max": 0.511,
+      "server_wall_s": 8.563,
+      "wall_aggregate_tps": 186.85,
+      "sustained_decode_aggregate_tps": 205.7,
+      "mean_acceptance_pct": 76.92
+    },
+    "8": {
+      "concurrency": 8,
+      "total_completion_tokens": 3200,
+      "median_per_stream_gen_tps": 23.16,
+      "ttft_s_max": 1.244,
+      "server_wall_s": 18.224,
+      "wall_aggregate_tps": 175.6,
+      "sustained_decode_aggregate_tps": 190.2,
+      "mean_acceptance_pct": 82.78
+    }
+  },
+  "sampled": {
+    "1": {
+      "concurrency": 1,
+      "total_completion_tokens": 400,
+      "median_per_stream_gen_tps": 84.69,
+      "ttft_s_max": 0.128,
+      "server_wall_s": 4.839,
+      "wall_aggregate_tps": 82.66,
+      "sustained_decode_aggregate_tps": 84.5,
+      "mean_acceptance_pct": 73.2
+    },
+    "2": {
+      "concurrency": 2,
+      "total_completion_tokens": 800,
+      "median_per_stream_gen_tps": 64.31,
+      "ttft_s_max": 0.236,
+      "server_wall_s": 6.46,
+      "wall_aggregate_tps": 123.84,
+      "sustained_decode_aggregate_tps": 128.2,
+      "mean_acceptance_pct": 81.25
+    },
+    "4": {
+      "concurrency": 4,
+      "total_completion_tokens": 1600,
+      "median_per_stream_gen_tps": 39.14,
+      "ttft_s_max": 0.491,
+      "server_wall_s": 10.768,
+      "wall_aggregate_tps": 148.59,
+      "sustained_decode_aggregate_tps": 160.4,
+      "mean_acceptance_pct": 78.77
+    },
+    "8": {
+      "concurrency": 8,
+      "total_completion_tokens": 3200,
+      "median_per_stream_gen_tps": 22.77,
+      "ttft_s_max": 1.148,
+      "server_wall_s": 18.578,
+      "wall_aggregate_tps": 172.25,
+      "sustained_decode_aggregate_tps": 185.7,
+      "mean_acceptance_pct": 86.51
+    }
+  }
+}

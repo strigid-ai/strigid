@@ -1,9 +1,9 @@
-# Build Strigid (clean-room Gufo v0.44.0 fork for Mistral 5 Nano / NemoChonk-95B-A7B)
+# Build Strigid v0.6.0 (Gufo v0.45.0-synchronized fork for Mistral 5 Nano / NemoChonk-95B-A7B)
 # targeting AMD Strix Halo (gfx1151, Radeon 8060S) on Linux x86_64 using Gufo's
 # pinned Nix + Cachix ROCm 10.1.0 toolchain (with rocr-fixed-cwsr-rocm10.patch).
 #
 # Build on a Strix Halo host (--network=host uses host egress; --memory=32g protects live workloads):
-#   sudo podman build --network=host --memory=32g -t localhost/strigid:dev -f deploy/strix-halo/Containerfile .
+#   sudo podman build --network=host --memory=32g -t localhost/strigid:v0.6.0 -f deploy/strix-halo/Containerfile .
 
 FROM docker.io/nixos/nix:latest AS builder
 RUN printf '%s\n' \
@@ -24,6 +24,7 @@ RUN nix develop --accept-flake-config --no-write-lock-file 'path:/src/engine#str
 
 COPY engine/ /src/engine/
 COPY tools/ /src/tools/
+COPY tests/ /src/tests/
 
 RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
       'path:/src/engine#strigid' -o /tmp/strigid-out && \
@@ -53,27 +54,53 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
         g++ -std=c++20 -O3 -fopenmp \
           /src/tools/strigid-quantize-dense.cpp \
           -o /tmp/strigid-quantize-dense && \
-        hipcc -std=c++20 -O3 --offload-arch=gfx1151 -I/src/engine \
-          /src/engine/src/models/nemochonk_nano/tests/bench/nemochonk_gemv_bench.cpp \
-          /src/engine/src/models/nemochonk_nano/hip/nemochonk_kernels.hip \
-          /src/engine/src/models/nemochonk_nano/hip/nemochonk_prefill.hip \
-          -o /tmp/strigid-gemv-bench && \
         ( \
-          mkdir -p /tmp/ppl-work && cd /tmp/ppl-work && \
-          cp -a /src/engine /tmp/ppl-work/engine && \
-          cd /tmp/ppl-work/engine && \
+          mkdir -p /tmp/ext-work && cd /tmp/ext-work && \
+          cp -a /src/engine /tmp/ext-work/engine && \
+          cp -a /src/tests /tmp/ext-work/tests && \
+          cd /tmp/ext-work/engine && \
           eval "$preConfigure" && \
-          eval "cmake -B /tmp/build-ppl -S /tmp/ppl-work/engine -GNinja ${cmakeFlags} -DBUILD_TESTING=ON -DGUFO_EXTENSIONS=nemochonk_nano -DCMAKE_HIP_STANDARD_LIBRARIES=\"-lstdc++ -lm\"" && \
-          ninja -C /tmp/build-ppl nemochonk_nano_ppl_eval && \
-          cp -a /tmp/build-ppl/extensions/build/nemochonk_nano/build/nemochonk_nano_ppl_eval /tmp/strigid-ppl-eval \
+          eval "cmake -B /tmp/build-ext -S /tmp/ext-work/engine -GNinja ${cmakeFlags} -DBUILD_TESTING=ON -DGUFO_EXTENSIONS=nemochonk_nano -DCMAKE_HIP_STANDARD_LIBRARIES=\"-lstdc++ -lm\"" && \
+          ninja -C /tmp/build-ext \
+            strigid_core_tests \
+            nemochonk_nano_probe_test \
+            nemochonk_nano_text_test \
+            nemochonk_nano_coupled_test \
+            nemochonk_nano_activations_test \
+            nemochonk_nano_recurrence_test \
+            nemochonk_nano_indexer_test \
+            nemochonk_nano_gemv_bench \
+            nemochonk_nano_prefill_bench \
+            nemochonk_nano_ppl_eval \
+            nemochonk_nano_spec_check \
+            nemochonk_nano_batch_check \
+            nemochonk_nano_rollback_check && \
+          /tmp/build-ext/strigid_core_tests && \
+          /tmp/build-ext/extensions/build/nemochonk_nano/build/nemochonk_nano_probe_test && \
+          /tmp/build-ext/extensions/build/nemochonk_nano/build/nemochonk_nano_text_test && \
+          /tmp/build-ext/extensions/build/nemochonk_nano/build/nemochonk_nano_coupled_test && \
+          EXT_BIN=/tmp/build-ext/extensions/build/nemochonk_nano/build && \
+          cp -a "${EXT_BIN}/nemochonk_nano_gemv_bench" /tmp/strigid-gemv-bench && \
+          cp -a "${EXT_BIN}/nemochonk_nano_prefill_bench" /tmp/strigid-prefill-bench && \
+          cp -a "${EXT_BIN}/nemochonk_nano_ppl_eval" /tmp/strigid-ppl-eval && \
+          cp -a "${EXT_BIN}/nemochonk_nano_spec_check" /tmp/strigid-spec-check && \
+          cp -a "${EXT_BIN}/nemochonk_nano_batch_check" /tmp/strigid-batch-check && \
+          cp -a "${EXT_BIN}/nemochonk_nano_rollback_check" /tmp/strigid-rollback-check && \
+          cp -a "${EXT_BIN}/nemochonk_nano_activations_test" /tmp/strigid-activations-test && \
+          cp -a "${EXT_BIN}/nemochonk_nano_recurrence_test" /tmp/strigid-recurrence-test && \
+          cp -a "${EXT_BIN}/nemochonk_nano_indexer_test" /tmp/strigid-indexer-test \
         ) && \
-        rm -rf /tmp/build-ppl /tmp/ppl-work && \
-        ldd /tmp/strigid-gemv-bench /tmp/strigid-ppl-eval /tmp/strigid-ngram-build /tmp/strigid-tokenize /tmp/strigid-quantize-dense \
+        rm -rf /tmp/build-ext /tmp/ext-work && \
+        WRAPPED_BINS="strigid-gemv-bench strigid-prefill-bench strigid-ppl-eval strigid-spec-check strigid-batch-check strigid-rollback-check strigid-activations-test strigid-recurrence-test strigid-indexer-test" && \
+        ldd /tmp/strigid-ngram-build /tmp/strigid-tokenize /tmp/strigid-quantize-dense \
+          $(for b in $WRAPPED_BINS; do echo "/tmp/$b"; done) \
           | awk "/\/nix\/store\//{print \$3}" | sort -u > /tmp/extra-store-paths.txt && \
         STRIGID_STORE="$(readlink -f /tmp/strigid-out)" && \
-        sed "\$d" "${STRIGID_STORE}/bin/gufo" > /tmp/strigid-ppl-eval.wrap && \
-        printf "exec -a \"\$0\" /usr/local/bin/.strigid-ppl-eval-wrapped \"\$@\"\n" >> /tmp/strigid-ppl-eval.wrap && \
-        chmod +x /tmp/strigid-ppl-eval.wrap \
+        for b in $WRAPPED_BINS; do \
+          sed "\$d" "${STRIGID_STORE}/bin/gufo" > "/tmp/${b}.wrap" && \
+          printf "exec -a \"\$0\" /usr/local/bin/.%s-wrapped \"\$@\"\n" "$b" >> "/tmp/${b}.wrap" && \
+          chmod +x "/tmp/${b}.wrap"; \
+        done \
       ' && \
     mkdir -p /stage/nix/store /stage/usr/local/bin && \
     cp -a $(nix-store -qR /tmp/strigid-out) /stage/nix/store/ && \
@@ -83,9 +110,10 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
     cp -a /tmp/strigid-ngram-build /stage/usr/local/bin/strigid-ngram-build && \
     cp -a /tmp/strigid-tokenize /stage/usr/local/bin/strigid-tokenize && \
     cp -a /tmp/strigid-quantize-dense /stage/usr/local/bin/strigid-quantize-dense && \
-    cp -a /tmp/strigid-gemv-bench /stage/usr/local/bin/strigid-gemv-bench && \
-    cp -a /tmp/strigid-ppl-eval /stage/usr/local/bin/.strigid-ppl-eval-wrapped && \
-    cp -a /tmp/strigid-ppl-eval.wrap /stage/usr/local/bin/strigid-ppl-eval && \
+    for b in strigid-gemv-bench strigid-prefill-bench strigid-ppl-eval strigid-spec-check strigid-batch-check strigid-rollback-check strigid-activations-test strigid-recurrence-test strigid-indexer-test; do \
+      cp -a "/tmp/${b}" "/stage/usr/local/bin/.${b}-wrapped" && \
+      cp -a "/tmp/${b}.wrap" "/stage/usr/local/bin/${b}"; \
+    done && \
     STRIGID_STORE="$(readlink -f /tmp/strigid-out)" && \
     ln -sf "${STRIGID_STORE}/bin/gufo" /stage/usr/local/bin/gufo && \
     ln -sf "${STRIGID_STORE}/bin/gufo" /stage/usr/local/bin/strigid

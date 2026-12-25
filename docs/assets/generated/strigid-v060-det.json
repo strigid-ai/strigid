@@ -1,0 +1,68 @@
+{
+  "math": {
+    "completion_tokens": 95,
+    "prompt_tokens": 34,
+    "finish_reason": "stop",
+    "ttft_s": 0.0964,
+    "wall_s": 0.7116,
+    "gen_tok_s": 152.81,
+    "wall_tok_s": 133.51,
+    "text": "1. \\(47 \\times 70 = 47 \\times 7 \\times 10 = 329 \\times 10 = 3290\\)\n2. \\(3290 + 15 = 3305\\)\n\n**Final answer: 3305**",
+    "reasoning": "I need to respond with the arithmetic step by step. 47*70 = 47*7*10 =329*10=3290. +15=3305. Keep it concise."
+  },
+  "code": {
+    "completion_tokens": 250,
+    "prompt_tokens": 53,
+    "finish_reason": "stop",
+    "ttft_s": 0.1259,
+    "wall_s": 1.928,
+    "gen_tok_s": 138.17,
+    "wall_tok_s": 129.67,
+    "text": "```cpp\n#include <algorithm>\n#include <cstddef>\n#include <optional>\n#include <span>\n#include <vector>\n\ntemplate <std::totally_ordered T>\nstd::optional<std::size_t> binary_search(std::span<const T> values, const T& target)\n{\n    auto it = std::ranges::lower_bound(values, target);\n    if (it != values.end() && *it == target) {\n        return static_cast<std::size_t>(it - values.begin());\n    }\n    return std::nullopt;\n}\n\nint main()\n{\n    const std::vector<int> values{1, 3, 5, 7, 9};\n\n    assert(binary_search(std::span<const int>{values}, 5) == 2);\n    assert(binary_search(std::span<const int>{values}, 4) == std::nullopt);\n    assert(binary_search(std::span<const int>{}, 1) == std::nullopt);\n}\n```",
+    "reasoning": "I'll respond to the user: \"Write a complete, idiomatic C++20 binary search function template over std::span<const T> returning std::optional<std::size_t>, plus 3"
+  },
+  "logic": {
+    "completion_tokens": 222,
+    "prompt_tokens": 58,
+    "finish_reason": "stop",
+    "ttft_s": 0.1197,
+    "wall_s": 1.879,
+    "gen_tok_s": 125.62,
+    "wall_tok_s": 118.14,
+    "text": "The ball costs **5 cents**.\n\n**Why the intuitive answer is wrong:**  \nIf the ball cost **10 cents**, the bat would cost **$1.10** (10 cents more), making the total **$1.20**, not $1.10.\n\n**Algebraic solution:**  \nLet \\(x\\) be the cost of the ball in dollars. Then the bat costs \\(x + 1.00\\). Since their total cost is $1.10:\n\n\\[\nx + (x + 1.00) = 1.10\n\\]\n\n\\[\n2x = 0.10\n\\]\n\n\\[\nx = 0.05\n\\]\n\nSo the **ball costs $0.05**, and the bat costs **$1.05**. Together, they cost **$1.10**, and the bat costs exactly **$1.00 more** than the ball.",
+    "reasoning": "I'll respond to the classic bat and ball. Should explain intuitive 10 cents wrong because then bat 1.10 total 1.20. Algebra let ball x, bat x+1."
+  },
+  "json": {
+    "completion_tokens": 66,
+    "prompt_tokens": 44,
+    "finish_reason": "stop",
+    "ttft_s": 0.1097,
+    "wall_s": 0.6178,
+    "gen_tok_s": 127.94,
+    "wall_tok_s": 106.83,
+    "text": "{\"primes\":[2,3,5,7,11,13],\"count\":6,\"sum\":41}",
+    "reasoning": "I'll respond with compact JSON keys primes sorted all primes below 15: 2,3,5,7,11,13 count6 sum41? 2+3=5+5"
+  },
+  "hard_mod_math": {
+    "completion_tokens": 874,
+    "prompt_tokens": 50,
+    "finish_reason": "stop",
+    "ttft_s": 0.1184,
+    "wall_s": 7.5056,
+    "gen_tok_s": 118.18,
+    "wall_tok_s": 116.45,
+    "text": "## Step 1: Compute 7^2026 mod 100\n\nPowers of 7 mod 100:\n- 7^1 \u2261 7\n- 7^2 \u2261 49\n- 7^3 \u2261 343 \u2261 43\n- 7^4 \u2261 43 \u00b7 7 = 301 \u2261 **1**\n\nSo the cycle has length 4. Since 2026 = 4 \u00b7 506 + 2:\n$$7^{2026} \\equiv 7^2 \\equiv 49 \\pmod{100}$$\n\n## Step 2: Compute 13^2026 mod 100\n\nPowers of 13 mod 100:\n- 13^2 = 169 \u2261 69\n- 13^4 \u2261 69^2 = 4761 \u2261 61\n- 13^5 \u2261 61 \u00b7 13 = 793 \u2261 93\n- 13^10 \u2261 93^2 = 8649 \u2261 49\n- 13^20 \u2261 49^2 = 2401 \u2261 **1**\n\nSo the cycle has length dividing 20. Since 2026 = 20 \u00b7 101 + 6:\n$$13^{2026} \\equiv 13^6 = 13^4 \\cdot 13^2 \\equiv 61 \\cdot 69 = 4209 \\equiv 9 \\pmod{100}$$\n\n## Step 3: Add the results\n\n$$7^{2026} + 13^{2026} \\equiv 49 + 9 = 58 \\pmod{100}$$\n\n**Check (mod 4):** 7^2026 \u2261 3^2026 \u2261 (3^2)^1013 \u2261 1, and 13^2026 \u2261 1, so the sum \u2261 2 (mod 4). Indeed 58 \u2261 2 (mod 4). \u2713\n\nANSWER: 58",
+    "reasoning": "I'll compute 7^2026 + 13^2026 mod 100.\n\n7^1=7, 7^2=49, 7^3=343\u219243, 7^4=43*7=301\u21921. So order 4. 2026 mod 4 = 2 (2024 divisible by 4). So 7^2026 \u2261 7^2 = 49 mod 100.\n\n13^1=13, 13^2=169\u219269, 13^3=69*13=897\u219297, 13^4=97*13=1261\u219261, 13^5=61*13=793\u219293, ... I'll find order. 13^2=69, 13^4 = 69^2 = 4761 \u2192 61. 13^5 = 61*13 = 793 \u2192 93. 13^10 = 93^2 = 8649 \u2192 49. 13^20 = 49^2 = 2401 \u2192 1. So order divides 20. 2026 mod 20 = 6 (2020 divisible by 20). So 13^2026 \u2261 13^6 = 13^5 * 13 = 93*13 = 1209 \u2192 9. So 13^2026 \u2261 9 mod 100.\n\nCheck: 13^6 = 13^4 * 13^2 = 61*69 = 4209 \u2192 9. Yes.\n\nSum: 49 + 9 = 58.\n\nAlternatively CRT: mod 4: 7\u22613, 3^2026 = 3^(2*1013) = 9^1013 \u2261 1^1013 = 1 mod 4. 13\u22611 mod 4, so 13^2026\u22611. Sum \u2261 2 mod 4. 58 mod 4 = 2 \u2713. Mod 25: 7^2026: order of 7 mod 25: 7^4=2401=25*96+1=2401-2400=1, so order 4. 2026 mod 4 = 2,"
+  },
+  "hard_dag_json": {
+    "completion_tokens": 170,
+    "prompt_tokens": 124,
+    "finish_reason": "stop",
+    "ttft_s": 0.1611,
+    "wall_s": 1.515,
+    "gen_tok_s": 124.83,
+    "wall_tok_s": 112.21,
+    "text": "{\"dist\":[0,3,2,8,10],\"path_to_4\":[0,2,1,3,4]}",
+    "reasoning": "I'll compute shortest paths. Graph directed:\n0->1 4, 0->2 2, 2->1 1, 1->3 5, 2->3 8, 2->4 10, 3->4 2.\nDistances: d0=0, d2=2, d1=min4,2+1=3 =>3. d3=min d1+5=8, d2+8=10 =>8. d4=min d2+10=12, d3+2=10 =>10. Path to 4: 0->2->1->3->4. JSON only."
+  }
+}

@@ -96,7 +96,7 @@ void VerifyIq4NlSelfCheck() {
                   hipMemcpyHostToDevice));
   hipk::RepackIq4Nl(nullptr, d_raw, d_qs, d_d,
                     static_cast<std::size_t>(kN) * kKb, kK, ldq);
-  const hipk::Q8Matrix wm{d_qs, d_d, kN, kK, ldq, true};
+  const hipk::Q8Matrix wm{d_qs, d_d, kN, kK, ldq, false, true};
   auto check_rows = [&](int rows, const std::vector<float>& h_y, float tol,
                         const char* tag) {
     float max_err = 0.0f;
@@ -117,7 +117,7 @@ void VerifyIq4NlSelfCheck() {
       std::exit(1);
     }
   };
-  for (int rows : {1, 3, 5}) {
+  for (int rows : {1, 2, 3, 5, 7, 12}) {
     hipk::GemvQ8(nullptr, wm, d_x, kK, d_y, kN, rows, hipk::Epilogue::kStore);
     Check(hipDeviceSynchronize());
     std::vector<float> h_y(static_cast<std::size_t>(rows) * kN);
@@ -125,7 +125,8 @@ void VerifyIq4NlSelfCheck() {
                     hipMemcpyDeviceToHost));
     check_rows(rows, h_y, 1e-3f, "GemvQ8");
   }
-  for (int rows : {1, 17, kMaxRows}) {
+  std::vector<float> h_full_f16;
+  for (int rows : {1, 17, 64, kMaxRows}) {
     hipk::GemmQ8(nullptr, wm, d_x, kK, d_y, kN, rows, hipk::Epilogue::kStore,
                  hipk::ActPrecision::kF16);
     Check(hipDeviceSynchronize());
@@ -133,6 +134,8 @@ void VerifyIq4NlSelfCheck() {
     Check(hipMemcpy(h_y.data(), d_y, h_y.size() * sizeof(float),
                     hipMemcpyDeviceToHost));
     check_rows(rows, h_y, 2e-2f, "GemmQ8-kF16");
+    if (rows == kMaxRows)
+      h_full_f16 = h_y;
 
     hipk::GemmQ8(nullptr, wm, d_x, kK, d_y, kN, rows, hipk::Epilogue::kStore,
                  hipk::ActPrecision::kF16x2);
@@ -140,6 +143,26 @@ void VerifyIq4NlSelfCheck() {
     Check(hipMemcpy(h_y.data(), d_y, h_y.size() * sizeof(float),
                     hipMemcpyDeviceToHost));
     check_rows(rows, h_y, 2e-3f, "GemmQ8-kF16x2");
+  }
+  // Verify batch-split row invariance across tail and SwapHalves RegW tiles.
+  for (int bt : {1, 7, 64}) {
+    Check(hipMemset(d_y, 0xFF,
+                    static_cast<std::size_t>(kMaxRows) * kN * sizeof(float)));
+    for (int t0 = 0; t0 < kMaxRows; t0 += bt)
+      hipk::GemmQ8(nullptr, wm, d_x + static_cast<std::size_t>(t0) * kK, kK,
+                   d_y + static_cast<std::size_t>(t0) * kN, kN,
+                   std::min(bt, kMaxRows - t0), hipk::Epilogue::kStore,
+                   hipk::ActPrecision::kF16);
+    Check(hipDeviceSynchronize());
+    std::vector<float> h_split(static_cast<std::size_t>(kMaxRows) * kN);
+    Check(hipMemcpy(h_split.data(), d_y, h_split.size() * sizeof(float),
+                    hipMemcpyDeviceToHost));
+    if (std::memcmp(h_split.data(), h_full_f16.data(),
+                    h_split.size() * sizeof(float)) != 0) {
+      std::fprintf(stderr, "IQ4_NL GemmQ8-kF16 row invariance FAILED (bt=%d)\n",
+                   bt);
+      std::exit(1);
+    }
   }
   {
     hipk::GemmQ8(nullptr, wm, d_x16, kK, d_y16, kN, kMaxRows,
@@ -226,7 +249,9 @@ int main(int argc, char** argv) {
         Check(hipMalloc(&d, dbytes));
         Check(hipMemset(qs, 1, qbytes));
         Check(hipMemset(d, 0, dbytes));
-        w = {qs, d, sh.n, sh.k, ldq, iq4};
+        w = {qs, d, sh.n, sh.k, ldq, false, iq4};
+        if (!iq4 && pad < 0)
+          w.tail = hipk::PackQ8Tails(nullptr, w);
       }
       for (int rows : rows_list) {
         const int iters = std::max(copies * 4, 20);

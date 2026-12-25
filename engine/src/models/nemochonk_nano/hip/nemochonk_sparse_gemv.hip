@@ -1,5 +1,3 @@
-#include "src/models/nemochonk_nano/hip/nemochonk_sparse_gemv.hpp"
-
 #include <hip/hip_fp16.h>
 #include <hip/hip_runtime.h>
 
@@ -7,26 +5,41 @@
 #include <cstdint>
 #include <stdexcept>
 
+#include "src/models/nemochonk_nano/hip/nemochonk_sparse_gemv.hpp"
+
 namespace gufo::models::nemochonk::hipk {
 
 namespace {
 
-constexpr int kSlots = 32;            // GemvQ8's lanes
-constexpr int kRowsPerThread = 4;     // one u32 of a column
+constexpr int kSlots = 32;         // GemvQ8's lanes
+constexpr int kRowsPerThread = 4;  // one u32 of a column
 constexpr int kColThreads = 64;
 constexpr int kColRows = kColThreads * kRowsPerThread;  // rows per block
 
-int Blocks(int n, int per) { return (n + per - 1) / per; }
+int Blocks(int n, int per) {
+  return (n + per - 1) / per;
+}
 
+template<bool kIq4Nl>
 __global__ __launch_bounds__(256) void BuildColQ8Kernel(
     const std::int8_t* __restrict__ src, const __half* __restrict__ sd, int n,
     int k, int ldq, std::int8_t* __restrict__ qs, __half* __restrict__ d) {
+  static constexpr std::int8_t kIq4Tab[16] = {-127, -104, -83, -65, -49, -35,
+                                              -22,  -10,  1,   13,  25,  38,
+                                              53,   69,   89,  113};
   const int row = blockIdx.x * blockDim.x + threadIdx.x;
   const int col = blockIdx.y;
   if (row >= n)
     return;
-  qs[static_cast<std::size_t>(col) * n + row] =
-      src[static_cast<std::size_t>(row) * ldq + col];
+  std::int8_t val = 0;
+  if constexpr (kIq4Nl) {
+    const auto packed = static_cast<std::uint8_t>(
+        src[static_cast<std::size_t>(row) * ldq + (col >> 1)]);
+    val = kIq4Tab[(col & 1) ? (packed >> 4) : (packed & 0x0Fu)];
+  } else {
+    val = src[static_cast<std::size_t>(row) * ldq + col];
+  }
+  qs[static_cast<std::size_t>(col) * n + row] = val;
   if (col % 32 == 0)
     d[static_cast<std::size_t>(col / 32) * n + row] =
         sd[static_cast<std::size_t>(row) * (k / 32) + col / 32];
@@ -126,9 +139,10 @@ __global__ __launch_bounds__(kColThreads) void ColGemvPartialKernel(
 
 /// One thread per (row, token): the slots added in WaveSum's butterfly
 /// order as lane 0 sees it (level o adds slot i + o to slot i, i < o), the
-/// same value since each add is commutative.
+/// same value since each add is commutative. `done` counts the blocks.
 __global__ __launch_bounds__(256) void ColGemvReduceKernel(
-    const float* __restrict__ partial, int n, float* __restrict__ y, int ldy) {
+    const float* __restrict__ partial, int n, float* __restrict__ y, int ldy,
+    unsigned* __restrict__ done) {
   const int row = blockIdx.x * blockDim.x + threadIdx.x;
   const int t = blockIdx.y;
   if (row >= n)
@@ -144,6 +158,9 @@ __global__ __launch_bounds__(256) void ColGemvReduceKernel(
     for (int i = 0; i < o; ++i)
       v[i] = v[i] + v[i + o];
   y[static_cast<std::size_t>(t) * ldy + row] = v[0];
+  if (done != nullptr && threadIdx.x == 0)
+    __hip_atomic_fetch_add(done, 1u, __ATOMIC_RELAXED,
+                           __HIP_MEMORY_SCOPE_AGENT);
 }
 
 }  // namespace
@@ -157,33 +174,40 @@ void BuildColQ8(hipStream_t s, const Q8Matrix& src, std::int8_t* qs,
                 __half* d) {
   if (src.n % kRowsPerThread != 0 || src.k % (16 * kSlots) != 0)
     throw std::invalid_argument("nemochonk: column Q8 shape");
-  BuildColQ8Kernel<<<dim3(Blocks(src.n, 256), src.k), 256, 0, s>>>(
-      src.qs, src.d, src.n, src.k, src.ldq, qs, d);
+  if (src.iq4_nl)
+    BuildColQ8Kernel<true><<<dim3(Blocks(src.n, 256), src.k), 256, 0, s>>>(
+        src.qs, src.d, src.n, src.k, src.ldq, qs, d);
+  else
+    BuildColQ8Kernel<false><<<dim3(Blocks(src.n, 256), src.k), 256, 0, s>>>(
+        src.qs, src.d, src.n, src.k, src.ldq, qs, d);
 }
 
 std::size_t ColGemvScratchBytes(int n) {
   return static_cast<std::size_t>(kColGemvTokens) * kSlots * n * sizeof(float);
 }
 
-void ColGemvQ8(hipStream_t s, const ColQ8Matrix& w, const float* x, int ldx,
-               float* y, int ldy, int rows, float* scratch) {
+unsigned ColGemvQ8(hipStream_t s, const ColQ8Matrix& w, const float* x, int ldx,
+                   float* y, int ldy, int rows, float* scratch,
+                   unsigned* done) {
   if (rows < 1 || rows > kColGemvTokens)
     throw std::invalid_argument("nemochonk: column GEMV rows");
   const dim3 grid(Blocks(w.n, kColRows), kSlots);
   if (rows == 1)
-    ColGemvPartialKernel<1><<<grid, kColThreads, 0, s>>>(w.qs, w.d, w.n, w.k,
-                                                         x, ldx, rows, scratch);
+    ColGemvPartialKernel<1><<<grid, kColThreads, 0, s>>>(w.qs, w.d, w.n, w.k, x,
+                                                         ldx, rows, scratch);
   else if (rows == 2)
-    ColGemvPartialKernel<2><<<grid, kColThreads, 0, s>>>(w.qs, w.d, w.n, w.k,
-                                                         x, ldx, rows, scratch);
+    ColGemvPartialKernel<2><<<grid, kColThreads, 0, s>>>(w.qs, w.d, w.n, w.k, x,
+                                                         ldx, rows, scratch);
   else if (rows == 3)
-    ColGemvPartialKernel<3><<<grid, kColThreads, 0, s>>>(w.qs, w.d, w.n, w.k,
-                                                         x, ldx, rows, scratch);
+    ColGemvPartialKernel<3><<<grid, kColThreads, 0, s>>>(w.qs, w.d, w.n, w.k, x,
+                                                         ldx, rows, scratch);
   else
-    ColGemvPartialKernel<4><<<grid, kColThreads, 0, s>>>(w.qs, w.d, w.n, w.k,
-                                                         x, ldx, rows, scratch);
-  ColGemvReduceKernel<<<dim3(Blocks(w.n, 256), rows), 256, 0, s>>>(
-      scratch, w.n, y, ldy);
+    ColGemvPartialKernel<4><<<grid, kColThreads, 0, s>>>(w.qs, w.d, w.n, w.k, x,
+                                                         ldx, rows, scratch);
+  const int blocks = Blocks(w.n, 256);
+  ColGemvReduceKernel<<<dim3(blocks, rows), 256, 0, s>>>(scratch, w.n, y, ldy,
+                                                         done);
+  return static_cast<unsigned>(blocks * rows);
 }
 
 }  // namespace gufo::models::nemochonk::hipk
