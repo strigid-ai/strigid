@@ -5,10 +5,10 @@
 #ifndef GUFO_MODELS_NEMOCHONK_NANO_NEMOCHONK_SPECULATIVE_HPP_
 #define GUFO_MODELS_NEMOCHONK_NANO_NEMOCHONK_SPECULATIVE_HPP_
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <gufo/ext/draft_backend.hpp>
+#include <gufo/ext/experimental/host_allocations.hpp>
 #include <gufo/ext/speculative_verifier.hpp>
 #include <memory>
 #include <optional>
@@ -16,6 +16,7 @@
 #include <string_view>
 #include <vector>
 
+#include "src/models/nemochonk_nano/nemochonk_coupled.hpp"
 #include "src/models/nemochonk_nano/nemochonk_engine.hpp"
 #include "src/models/nemochonk_nano/strigid_speculative_lookup.hpp"
 
@@ -52,74 +53,20 @@ public:
   }
   /// [Engine::kMaxBatchRows][vocab]: the rows of the last verification pass.
   [[nodiscard]] float* verify_logits() const { return verify_logits_; }
-  static constexpr std::size_t kMaxFastSurvivors = 16384;
-  static constexpr int kMaxDeviceTopK = 64;
-
-  /// Copies `rows` (at most Engine::kMaxBatchRows) device rows of the
-  /// verification logits' layout into pinned host memory and waits; valid
-  /// until the next call.
-  [[nodiscard]] const float* CopyRowsToHost(const float* device_rows,
-                                            std::size_t rows);
-
-  /// Copies the compact `ScreenHead` survivor list (`<= kMaxFastSurvivors`
-  /// `(row, token_id, exact_logit)` triples across `rows` rows) and per-row
-  /// exact lower-bound thresholds (`lmax`) into pinned host memory and
-  /// buckets/sorts per row in ascending `TokenId` order.
-  /// Returns true when all `rows` have finite, complete survivor sets.
-  bool CaptureScreenedSurvivors(std::size_t rows, std::size_t vocab,
-                                float margin = 0.0F);
-  /// Extracts the exact top-`k` (`1 <= k <= kMaxDeviceTopK`) finite logits per
-  /// row from unscreened `verify_logits_` on device via `hipk::TopRows` and
-  /// copies only `rows * k * 8` bytes to pinned host memory (`640 bytes` for
-  /// `rows=4, k=20` vs `4.19 MB` full-vocab D2H copy). Throws `NonfiniteLogits`
-  /// if any row contains a non-finite logit.
-  bool CaptureExactTopK(std::size_t rows, std::size_t vocab, int k);
-  void ClearScreenedSurvivors() noexcept;
-  [[nodiscard]] bool HasCompactRow(std::size_t global_row) const noexcept {
-    return global_row < row_compact_valid_.size() &&
-           row_compact_valid_[global_row];
-  }
-  [[nodiscard]] int CompactRowExactTopK(std::size_t global_row) const noexcept {
-    return global_row < row_exact_topk_.size() ? row_exact_topk_[global_row]
-                                               : 0;
-  }
-  [[nodiscard]] std::span<const sampling::TokenId> CompactRowIds(
-      std::size_t global_row) const noexcept {
-    return row_ids_[global_row];
-  }
-  [[nodiscard]] std::span<const float> CompactRowVals(
-      std::size_t global_row) const noexcept {
-    return row_vals_[global_row];
-  }
-  [[nodiscard]] sampling::TokenId CompactRowArgmax(
-      std::size_t global_row) const noexcept {
-    return row_argmax_[global_row];
-  }
-  [[nodiscard]] float CompactRowUpperCut(
-      std::size_t global_row) const noexcept {
-    return row_upper_cut_[global_row];
-  }
-  void EnsureRowUnscreened(std::size_t global_row);
+  /// Coupled picks of this engine's rows (Engine::stream()).
+  [[nodiscard]] CoupledPicker& picker() { return picker_; }
+  /// The sessions of the next batched verification, drafting or not.
+  void SetBatchSessions(std::size_t n) noexcept { batch_sessions_ = n; }
+  [[nodiscard]] std::size_t batch_sessions() const { return batch_sessions_; }
 
 private:
   friend class NemoChonkTargetExecutor;
   Engine* engine_;
   const ::nemochonk::text::Tokenizer* tok_;
   float* verify_logits_{nullptr};
-  float* host_rows_{nullptr};  // pinned [Engine::kMaxBatchRows][kVocabRow]
-  std::uint32_t* survivor_hdr_{nullptr};  // pinned [kMaxScreenRows lmax + count]
-  std::int32_t* survivor_codes_{nullptr};
-  float* survivor_vals_{nullptr};
-  std::int32_t* topk_ids_dev_{nullptr};   // device [kMaxBatchRows * kMaxDeviceTopK]
-  float* topk_vals_dev_{nullptr};         // device [kMaxBatchRows * kMaxDeviceTopK]
-  std::array<std::vector<sampling::TokenId>, Engine::kMaxBatchRows> row_ids_{};
-  std::array<std::vector<float>, Engine::kMaxBatchRows> row_vals_{};
-  std::array<sampling::TokenId, Engine::kMaxBatchRows> row_argmax_{};
-  std::array<float, Engine::kMaxBatchRows> row_upper_cut_{};
-  std::array<int, Engine::kMaxBatchRows> row_exact_topk_{};
-  std::array<bool, Engine::kMaxBatchRows> row_compact_valid_{};
-  std::array<bool, Engine::kMaxBatchRows> row_unscreened_{};
   std::vector<NemoChonkTargetExecutor*> pending_;
+  CoupledPicker picker_;
+  std::size_t batch_sessions_{0};
 };
 
 /// One session's target. Verification is accepted lazily: the core verifier
@@ -140,15 +87,37 @@ public:
     if (lookup_)
       lookup_->Clear();
   }
-  /// The screen margin of the next verifications' captured (sampled) rows:
-  /// every row that can come within it of its row's maximum keeps its
-  /// logit (NemoChonkSampledScreen); none: captured rows are whole.
-  void SetSampledScreen(std::optional<float> margin) noexcept {
+  /// The next verifications' rows go through the request's sampler (else
+  /// only their argmax or coupled picks are read). `margin`: every row that
+  /// can come within it of its row's maximum keeps its logit
+  /// (NemoChonkSampledScreen); none: whole rows.
+  /// `filtered`: the sampler's filters read listed rows (MakeFilteredRows).
+  void SetSampled(bool sampled, std::optional<float> margin,
+                  std::optional<FilteredRows> filtered) noexcept {
+    sampled_ = sampled;
     sampled_screen_ = margin;
+    filtered_ = filtered;
   }
-  void SetSampledTopK(std::optional<int> top_k) noexcept {
-    sampled_top_k_ = top_k;
+  /// The verifier reads the rows it samples from where they are, up to the
+  /// first rejection (CopyVerificationLogits), and copies no others.
+  [[nodiscard]] bool SupportsDeviceResidentSampling() const noexcept override {
+    return true;
   }
+  /// Coupled sampling of the next verifications (none: argmax or sampled
+  /// rows): every row's prediction is its coupled pick, its logits screened
+  /// with the coupled margin, and the greedy tree drafts coupled picks.
+  void SetCoupled(std::optional<CoupledSampling> coupled) noexcept {
+    coupled_ = coupled;
+  }
+  /// Guided selection of the next step's verifications (none: not guided):
+  /// `state` has accepted the step's current token. Every prediction is the
+  /// rule's choice after the drafts before it; one its row does not prove is
+  /// kUnresolved, which ends the step there: the session's frontier logits
+  /// then give the token (GuidedSelect).
+  void SetGuided(const std::optional<Guided>& guided,
+                 const sampling::SamplerState& state);
+  static constexpr sampling::TokenId kUnresolved =
+      static_cast<sampling::TokenId>(kGuidedUnresolved);
   [[nodiscard]] sampling::TokenId ForwardPromptBatch(
       std::span<const sampling::TokenId> prompt_tokens) override;
   [[nodiscard]] sampling::TokenId ForwardToken(sampling::TokenId token_id,
@@ -156,20 +125,16 @@ public:
                                                bool compute_logits) override;
   void SaveState(std::uint32_t valid_context) override;
   void RestoreState() override;
-  [[nodiscard]] bool SupportsDeviceResidentSampling() const noexcept override {
-    return sampled_screen_.has_value() || sampled_top_k_.has_value();
-  }
+  [[nodiscard]] std::span<const float> CopyLastLogits() override;
+  [[nodiscard]] std::span<const float> CopyVerificationLogits(
+      std::size_t row) override;
   [[nodiscard]] sampling::TokenId SampleVerificationLogits(
       std::size_t row, sampling::SamplerState& sampler) override;
   [[nodiscard]] speculative::SampledVerificationResult VerifySampledToken(
       std::size_t row, sampling::TokenId draft_token,
       std::span<const sampling::TokenId> draft_candidate_ids,
       std::span<const float> draft_candidate_probabilities,
-      double draft_token_probability,
-      sampling::SamplerState& sampler) override;
-  [[nodiscard]] std::span<const float> CopyLastLogits() override;
-  [[nodiscard]] std::span<const float> CopyVerificationLogits(
-      std::size_t row) override;
+      double draft_token_probability, sampling::SamplerState& sampler) override;
   [[nodiscard]] std::size_t VocabularySize() const noexcept override;
   [[nodiscard]] speculative::VerificationChunkResult ForwardVerificationChunk(
       std::span<const sampling::TokenId> candidate_tokens,
@@ -189,14 +154,13 @@ public:
   /// Accepts this session's pending verification (no device wait).
   void Settle();
 
-  /// Dynamic 4-row greedy speculative tree verification ([a, d0, d1, d2],
-  /// [a, d0, d1, d0_alt], or [a, d0, d1, d1_alt]). Supports `reasoning_budget`
-  /// via tentative `sampler` tracking. Returns std::nullopt when context lookup
-  /// hits (so the caller uses the wider lookup=7 chain) or when tree
+  /// One MTP step of 1 to kMaxVerifyRows rows, a chain or a 4-row tree by
+  /// expected time (RunNemoChonkTreeStep). Returns std::nullopt when context
+  /// lookup hits (so the caller uses the wider lookup=7 chain) or when tree
   /// verification does not apply.
   [[nodiscard]] std::optional<speculative::SpeculativeVerifier::StepResult>
   TryVerifyGreedyTree(sampling::TokenId current_token, std::uint32_t budget,
-                      const sampling::SamplerState* sampler = nullptr);
+                      const GuidedDrafting* guide = nullptr);
 
 private:
   friend class NemoChonkVerifyShared;
@@ -212,27 +176,55 @@ private:
   void BeginPass(std::uint32_t start_pos, std::size_t rows);
   /// Argmax of `rows` device logits rows (the tokenizer's ids), each checked
   /// finite.
-  [[nodiscard]] std::vector<sampling::TokenId> Predictions(const float* logits,
-                                                           int rows);
+  /// Coupled: each row's coupled pick, row r for the token at position
+  /// positions[r] (or first_pos + r).
+  [[nodiscard]] std::vector<sampling::TokenId> Predictions(
+      const float* logits, int rows, std::uint32_t first_pos,
+      const std::uint32_t* positions = nullptr);
+  /// The tokens of picked rows (`logits`' argmaxes or coupled picks and their
+  /// values), each checked finite and in the tokenizer's vocabulary.
+  [[nodiscard]] std::vector<sampling::TokenId> CheckedPicks(
+      const float* logits, int rows, const std::int32_t* ids,
+      const float* values);
+  /// Predictions of the verification rows `tokens` from `start_pos`.
+  [[nodiscard]] std::vector<sampling::TokenId> RowPredictions(
+      const float* logits, std::span<const std::int32_t> tokens,
+      std::uint32_t start_pos, int mode = 0,
+      const std::uint32_t* positions = nullptr);
+  /// The screen of this executor's verification rows.
+  [[nodiscard]] std::optional<float> VerifyScreen() const;
   [[nodiscard]] std::span<const float> HostRow(const float* device_row);
-  [[nodiscard]] sampling::SamplingDistribution BuildRowDistribution(
-      std::size_t local_row, const sampling::SamplerState& sampler);
+  /// Lists the last pass's rows of these executors whose samplers read
+  /// listed rows, in one launch.
+  static void ListRows(NemoChonkVerifyShared& shared,
+                       std::span<NemoChonkTargetExecutor* const> executors);
+  /// The sampler's distribution over a listed row of the last pass.
+  [[nodiscard]] std::optional<sampling::SamplingDistribution>
+  ListedDistribution(std::size_t row,
+                     const sampling::SamplerState& sampler) const;
 
   NemoChonkVerifyShared* shared_;
   NemoChonkSlot* slot_;
   std::optional<Pending> pending_;
+  bool sampled_{false};
   std::optional<float> sampled_screen_;
-  std::optional<int> sampled_top_k_;
+  std::optional<FilteredRows> filtered_;
+  std::vector<ListedRow> listed_;  // the last pass's rows
+  std::optional<CoupledSampling> coupled_;
+  std::optional<Guided> guided_;
+  /// The guided sampler's state, and the position after the last token it
+  /// has accepted.
+  std::optional<sampling::SamplerState> guided_state_;
+  std::uint32_t guided_pos_{0};
   int last_row0_{0};  // the last pass's first row (CopyVerificationLogits)
-  std::vector<float> host_;
   std::shared_ptr<strigid::StrigidSessionLookup> lookup_;
 };
 
-/// Up to Engine::kDraftDepth MTP drafts, a further one only after one the
-/// head gives at least Engine::kDraftGate probability. Sampled requests
-/// sample each draft from the head's tempered distribution over the
-/// kSampledCandidates most likely tokens of its shortlist, the exact sparse
-/// rows lossless rejection sampling needs.
+/// MTP drafts as far as they are worth their verification rows
+/// (BatchVerifyPlanner), or the tokens that followed the same context before.
+/// Sampled requests sample each draft from the head's tempered and filtered
+/// distribution over the kSampledCandidates most likely tokens of its
+/// shortlist, the exact sparse rows lossless rejection sampling needs.
 class NemoChonkMtpDraftBackend final : public speculative::IDraftBackend {
 public:
   static constexpr std::size_t kSampledCandidates = 32;
@@ -240,6 +232,11 @@ public:
       NemoChonkVerifyShared& shared, NemoChonkSlot& slot,
       std::shared_ptr<strigid::StrigidSessionLookup> lookup =
           std::make_shared<strigid::StrigidSessionLookup>());
+
+  void Reset() noexcept override {
+    if (lookup_)
+      lookup_->Clear();
+  }
 
   [[nodiscard]] std::string_view Name() const noexcept override {
     return "nemochonk-mtp";
@@ -256,35 +253,49 @@ public:
   [[nodiscard]] bool SupportsSampledProposals() const noexcept override {
     return true;
   }
-  void Reset() noexcept {
-    if (lookup_)
-      lookup_->Clear();
-  }
+  /// Proposals with the request's sampler: its filters shape sampled drafts.
   [[nodiscard]] speculative::DraftProposal ProposeForRequest(
       const speculative::DraftProposalRequest& request) override;
+  /// Coupled drafts (none: argmax or sampled): a greedy step drafts its
+  /// coupled pick (CoupledDraftPick).
+  void SetCoupled(std::optional<CoupledSampling> coupled) noexcept {
+    coupled_ = coupled;
+  }
+  /// Guided drafts (none: not guided), after `state`, which has accepted the
+  /// step's current token.
+  void SetGuided(const std::optional<Guided>& guided,
+                 const sampling::SamplerState& state) {
+    guide_.reset();
+    if (guided)
+      guide_.emplace(GuidedDrafting{*guided, state, &shared_->tokenizer()});
+  }
+  [[nodiscard]] const GuidedDrafting* guide() const {
+    return guide_ ? &*guide_ : nullptr;
+  }
+  /// The sessions of one engine draft their MTP steps together
+  /// (Engine::MtpDraftLanes), and the pass's rows go to the drafts that add
+  /// the most tokens for their time (BatchVerifyPlanner).
   [[nodiscard]] std::vector<speculative::DraftProposal> ProposeBatch(
       std::span<const speculative::DraftProposalRequest> requests) override;
-  void SetCpuLookupOnly(bool cpu_only) noexcept { cpu_lookup_only_ = cpu_only; }
-  [[nodiscard]] bool cpu_lookup_only() const noexcept {
-    return cpu_lookup_only_;
-  }
 
 private:
-  [[nodiscard]] speculative::DraftProposal Run(
-      std::span<const sampling::TokenId> prompt_tokens,
-      std::uint32_t current_pos, std::uint32_t max_tokens, float temperature,
-      std::uint64_t* rng_state,
-      const sampling::SamplerState* sampler = nullptr);
-
+  /// A request up to its MTP steps: the proposal when a lookup (or nothing)
+  /// drafts it, else the MTP steps it can run, at most `most` (0: none).
+  [[nodiscard]] int Begin(std::span<const sampling::TokenId> prompt_tokens,
+                          std::uint32_t current_pos, std::uint32_t max_tokens,
+                          int most, bool sampled,
+                          speculative::DraftProposal& proposal);
   NemoChonkVerifyShared* shared_;
   NemoChonkSlot* slot_;
+  std::optional<CoupledSampling> coupled_;
+  std::optional<GuidedDrafting> guide_;
   std::shared_ptr<strigid::StrigidSessionLookup> lookup_;
-  bool cpu_lookup_only_{false};
 };
 
-/// The verifier options of the MTP policy: a fixed depth of `max_drafts`
+/// The verifier options of the MTP policy: at most `max_drafts` drafts
 /// (clamped to 1..Engine::kLookupDepth; MTP chains stop at
-/// Engine::kDraftDepth), gated in Propose.
+/// Engine::kDraftDepth). The planners choose how many in Propose and
+/// ProposeBatch.
 [[nodiscard]] speculative::SpeculativeOptions NemoChonkSpeculativeOptions(
     std::uint32_t max_drafts, std::uint32_t min_drafts);
 

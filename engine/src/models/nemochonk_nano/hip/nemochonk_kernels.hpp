@@ -16,19 +16,18 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "src/models/nemochonk_nano/strigid_speculative_tree.hpp"
-
 namespace gufo::models::nemochonk::hipk {
-
-using TreeTopo = strigid::StrigidTreeTopo;
 
 struct Q8Matrix {
   const std::int8_t* qs{nullptr};
   const __half* d{nullptr};
-  int n{0};          // rows (outputs)
-  int k{0};          // columns (inputs), a multiple of 32
-  int ldq{0};        // bytes between rows of qs (>= k or >= k/2 for iq4_nl;
-                     // padded off DRAM channel strides)
+  int n{0};    // rows (outputs)
+  int k{0};    // columns (inputs), a multiple of 32
+  int ldq{0};  // bytes between rows of qs (>= k or >= k/2 for iq4_nl;
+               // padded off DRAM channel strides)
+  /// The rows' padding holds their scales too (PackQ8Tails, Q8_0 only).
+  bool tail{false};
+  /// Matrix holds repacked IQ4_NL nibbles (8 bytes per 16 weights).
   bool iq4_nl{false};
 };
 
@@ -53,7 +52,7 @@ struct Q8Matrix {
 /// streams it instead of touching every 2 KiB row at once). Planes are
 /// kMxfp4PlanePad blocks longer than their rows, so that one row's chunks
 /// do not all start on the same DRAM channel. qs holds 16 bytes per block,
-/// e one exponent.
+/// e one exponent. No nibble is -0 (8): the repack writes +0, its value.
 inline constexpr std::size_t kMxfp4PlanePad = 16;
 [[nodiscard]] __host__ __device__ constexpr std::size_t Mxfp4Index(
     std::size_t e, std::size_t row, std::size_t b, std::size_t n,
@@ -92,6 +91,10 @@ struct Mxfp4Experts {
   int n{0};                  // rows per expert
   int k{0};                  // columns, a multiple of 32
   bool pairs{false};         // Mxfp4PairIndex order (else Mxfp4Index)
+  /// Streamed experts: device [experts] addresses of each expert in its GGUF
+  /// layout (nemochonk_mxfp4_raw.hpp), from expert_stream::Store::Prepare;
+  /// qs, e and e2 are then unused. Null for resident (repacked) experts.
+  const void* const* table{nullptr};
 };
 
 /// A dense float matrix (F32 or BF16 storage) of n rows of k.
@@ -122,6 +125,46 @@ struct CopyList {
   int n{0};
 };
 void CopyRegions(hipStream_t s, const CopyList& list);
+
+/// What a verification keeps of each row of a GDP block, in place of the
+/// state after it: the projection (the conv history is its last inputs),
+/// the conv outputs (the recurrence's keys), the recurrence's update
+/// coefficients and its decay exponents. Row strides kGdpLog*.
+inline constexpr std::size_t kGdpLogProj = 18528;
+inline constexpr std::size_t kGdpLogConv = 16896;
+inline constexpr std::size_t kGdpLogDelta = 4608;  // [step][head][value]
+inline constexpr std::size_t kGdpLogG = 24;
+struct GdpRowLog {
+  float* proj{};
+  float* conv{};
+  float* delta{};
+  float* g{};
+};
+
+/// The kept rows of the last verification, not yet in the session's state
+/// and history (which are those before it): log rows path(0) .. path(n - 1),
+/// applied in that order with the products and sums the verification used.
+struct GdpReplay {
+  GdpRowLog log{};
+  int n{0};
+  std::uint32_t path{0};  // four bits a row
+  [[nodiscard]] __host__ __device__ int Row(int i) const {
+    return static_cast<int>((path >> (4 * i)) & 15u);
+  }
+};
+
+/// Applies a verification's kept rows to every GDP block's state and
+/// history in one launch. Block i's log is replay.log advanced by
+/// i * log_stride floats.
+struct GdpSettleList {
+  static constexpr int kMax = 64;
+  float* state[kMax];
+  float* hist[kMax];
+  int n{0};
+  GdpReplay replay{};
+  std::size_t log_stride{0};
+};
+void GdpSettle(hipStream_t s, const GdpSettleList& list);
 
 void GemvDense(hipStream_t s, const DenseMatrix& w, const float* x, int ldx,
                float* y, int ldy, int rows);
@@ -170,39 +213,19 @@ void HcWriteReadDeferred(hipStream_t s, float* streams, int rows,
 /// HcWriteRead after first applying the write (mix0, w0, update0) that
 /// HcWriteReadDeferred did not store, with the same arithmetic as the two
 /// stored writes: the streams are read and written once for both.
+/// With `update_add` the second write's update is update + update_add.
 void HcWrite2Read(hipStream_t s, float* streams, int rows, const float* mix0,
                   const float* w0, const float* update0, const float* mix,
                   const float* w, const float* update, const float* r,
                   const float* norm, float* out, const float* r2,
                   const float* norm2, float* out2, float eps, int ldo = 3072,
-                  int ldu = 3072, bool out_f16 = false);
+                  int ldu = 3072, bool out_f16 = false,
+                  const float* update_add = nullptr);
 
 /// rmsnorm over rows of `dim` (in place allowed): out = x / sqrt(mean x^2 +
 /// eps) * w.
 void RmsNorm(hipStream_t s, const float* x, int ldx, const float* w, float* out,
              int ldo, int dim, int rows, float eps, bool out_f16 = false);
-
-/// Two independent `dim`-wide RmsNorms over `rows` rows in one launch, with
-/// identical per-row arithmetic to two separate `RmsNorm` calls.
-void RmsNormPair(hipStream_t s, const float* x0, int ldx0, const float* w0,
-                 float* out0, int ldo0, const float* x1, int ldx1,
-                 const float* w1, float* out1, int ldo1, int dim, int rows,
-                 float eps);
-
-/// Fused `mres = mx + upd` (over `rows * ld_res` floats),
-/// `xf = RmsNorm(mres, ffn_w)`, and `xs = RmsNorm(mx, pre_exp_w)` over `dim`
-/// columns (`dim <= ld_res`) in one launch.
-void AddRmsNormDual(hipStream_t s, const float* mx, const float* upd,
-                    float* mres, int ld_res, const float* ffn_w, float* xf,
-                    const float* pre_exp_w, float* xs, int ldo, int dim,
-                    int rows, float eps);
-
-/// Fused `mres = mres + upd` (over `rows * ld_res` floats) and optional
-/// `out = RmsNorm(mres, norm_w)` (all `rows` rows when `all_rows`, else only
-/// row `rows - 1`).
-void AddRmsNorm(hipStream_t s, float* mres, const float* upd, int ld_res,
-                const float* norm_w, float* out, int ldo, int dim, int rows,
-                float eps, bool all_rows = false);
 
 /// LayerNorm with weight and bias over rows of `dim`.
 void LayerNorm(hipStream_t s, const float* x, int ldx, const float* w,
@@ -213,12 +236,9 @@ void LayerNorm(hipStream_t s, const float* x, int ldx, const float* w,
 /// history `hist` [3][channels] (oldest first), SiLU applied, then the L2
 /// norms of q and k (the channels below the values, rows of 128). Updates
 /// hist.
-/// x rows have stride ldx; out is [rows][channels]. A non-null `snap`
-/// receives the history after each row r < rows - 1 at snap + r * 3 *
-/// channels (verification rollback).
+/// x rows have stride ldx; out is [rows][channels].
 void GdpConv(hipStream_t s, const float* x, int ldx, float* hist,
-             const float* w, float* out, int channels, int rows,
-             float* snap = nullptr, TreeTopo topo = {});
+             const float* w, float* out, int channels, int rows);
 
 /// Per-row captures of a prompt pass (in-pass checkpoints): after row
 /// rows[i] (pass-relative, ascending), the value goes to dst[i].
@@ -245,23 +265,16 @@ void GdpPrep(hipStream_t s, const float* proj, int ld_proj, int alpha_off,
 
 /// The delta-product recurrence over `rows` tokens, one token after another:
 /// state [24][64][128] F32 (value row j holds S[:, j]). out [rows][24*64].
-/// A non-null `snap` receives the state after each row r < rows - 1 at
-/// snap + r * 24 * 64 * 128; a non-null `cap` the state after each of its
-/// rows (not with `snap`).
+/// A non-null `cap` receives the state after each of its rows.
 void GdpRecur(hipStream_t s, float* state, const float* conv_out,
               const float* beta, const float* g, float* out, int rows,
-              float* snap = nullptr, int ldo = 1536,
-              const RowCaptures* cap = nullptr, TreeTopo topo = {});
+              int ldo = 1536, const RowCaptures* cap = nullptr);
 
-/// Fused GdpPrep + GdpRecur for decode, verify, tree-verify, and batched decode
-/// (when `cap == nullptr`): computes per-head `beta` and `g` directly from
-/// `proj` inside `GdpRecur`'s input prefetch, eliminating 24 `GdpPrep` kernel
-/// launches and `sc.beta` / `sc.g` DRAM round-trips per forward pass with
-/// identical FP32 arithmetic.
-void GdpRecurFused(hipStream_t s, float* state, const float* conv_out,
-                   const float* proj, int ld_proj, int alpha_off, int beta_off,
-                   const float* a, const float* dt_bias, float* out, int rows,
-                   float* snap = nullptr, int ldo = 1536, TreeTopo topo = {});
+/// GdpRecur for prompt passes, the same values bit for bit
+/// (nemochonk_gdp_prefill.hip).
+void GdpRecurPrefill(hipStream_t s, float* state, const float* conv_out,
+                     const float* beta, const float* g, float* out, int rows,
+                     int ldo = 1536, const RowCaptures* cap = nullptr);
 
 /// out = a + b over n floats.
 void Add(hipStream_t s, const float* a, const float* b, float* out,
@@ -269,6 +282,22 @@ void Add(hipStream_t s, const float* a, const float* b, float* out,
 
 /// out = rmsnorm_per_head64(o * silu(gate)) * norm, in place on o; or, with
 /// out16, into out16 as F16 (rounded once, rows of ldo halves; o is only read).
+/// GdpConv (one chunk: rows <= 64), GdpPrep, GdpRecur and GdpGateNorm (F32
+/// output) of decode or verification rows in one launch, with the same
+/// values. `sync` is GdpDecodeSyncBytes() of zeroed device memory, which the
+/// launch leaves zeroed; launches sharing it must not overlap. False (and
+/// nothing queued) when the rows do not fit. The rows of `replay` are applied
+/// to hist and state first; with `delta` (GdpRowLog's) both then stay as they
+/// are before this launch's rows, else they move past them.
+bool GdpDecodeFused(hipStream_t s, const float* proj, int ld_proj, float* hist,
+                    const float* w, float* conv, int channels, int rows,
+                    int tree_mode, int alpha_off, int beta_off, const float* a,
+                    const float* dt_bias, float* beta, float* g, float* state,
+                    float* out, int ldo, const float* gate, int ld_gate,
+                    const float* norm, float eps, unsigned* sync,
+                    const GdpReplay& replay, float* delta);
+std::size_t GdpDecodeSyncBytes();
+
 void GdpGateNorm(hipStream_t s, float* o, const float* gate, int ld_gate,
                  const float* norm, int rows, float eps, int ldo = 1536,
                  _Float16* out16 = nullptr);
@@ -277,30 +306,40 @@ void GdpGateNorm(hipStream_t s, float* o, const float* gate, int ld_gate,
 void StoreF16Rows(hipStream_t s, const float* x, int ldx, __half* cache,
                   int dim, int pos0, int rows);
 
-/// Stores one F32 row per token as OCP FP8 E4M3FN (normal range [2^-6, 448],
-/// subnormals/NaN flushed to +0, Inf saturated to +-448) at cache rows
-/// [pos0, pos0 + rows), cutting DSA indexer cache bandwidth and memory by 2x.
+/// Stores one F32 row per token as OCP FP8 E4M3FN at cache rows [pos0, pos0 + rows).
 void StoreFp8E4m3Rows(hipStream_t s, const float* x, int ldx,
                       std::uint8_t* cache, int dim, int pos0, int rows);
 
-/// Fused StoreF16Rows(K, 256) + StoreF16Rows(V, 256) + LayerNorm(IdxK, 128) +
-/// StoreFp8E4m3Rows(Idx, 128) in one launch, eliminating 3 launches and the
-/// intermediate `sc.idxk` DRAM round-trip per MQA block with identical bytes.
-void StoreMqaKvIdx(hipStream_t s, const float* proj, int ld_proj, int k_off,
-                   int v_off, int idx_off, const float* ln_w,
-                   const float* ln_b, float ln_eps, __half* k_cache,
-                   __half* v_cache, std::uint8_t* idx_cache, int pos0,
-                   int rows);
-
 /// Indexer scores: score[t][j] = sum_h (w[t][h] * w_scale) relu(q[t][h] .
 /// key[j]) for j <= pos0 + t (causal), -inf after. q [rows][4][128], w
-/// [rows][4], keys FP8 E4M3 [n_kv][128]. score row stride ld.
+/// [rows][4], keys FP8 E4M3FN [n_kv][128]. score row stride ld.
 void IndexerScores(hipStream_t s, const float* q, const float* w, float w_scale,
                    const std::uint8_t* keys, int n_kv, int pos0, int rows,
-                   float* score, int ld, TreeTopo topo = {});
+                   float* score, int ld, int tree_mode = 0);
 
-/// IndexerScores on the matrix cores, for prompt passes: keys are unpacked from
-/// FP8 E4M3 to exact F16 in registers. A score does not depend on `rows`.
+/// One lane of IndexerScoresLanes: IndexerScores' operands (rows <= 8).
+struct IdxScoreLane {
+  const float* q{};
+  const float* w{};
+  const std::uint8_t* keys{};
+  int n_kv{0};
+  int pos0{0};
+  int rows{0};
+  float* score{};
+  int ld{0};
+};
+struct IdxScoreLanes {
+  static constexpr int kMax = 8;
+  int n{0};
+  IdxScoreLane lane[kMax]{};
+};
+/// IndexerScores (tree mode 0) of every lane in one launch: the same values.
+void IndexerScoresLanes(hipStream_t s, const IdxScoreLanes& lanes,
+                        float w_scale);
+
+/// IndexerScores on the matrix cores, for prompt passes: keys are exact in
+/// F16 and q splits into F16 hi + lo, so the dots keep F32 accuracy (they
+/// differ from IndexerScores in rounding). A score does not depend on `rows`.
 void IndexerScoresMma(hipStream_t s, const float* q, const float* w,
                       float w_scale, const std::uint8_t* keys, int n_kv,
                       int pos0, int rows, float* score, int ld);
@@ -334,7 +373,7 @@ bool IndexerTopKDecodeFiltered(hipStream_t s, const float* q, const float* w,
                                int n_kv, int pos0, int rows, int k,
                                float* scratch, std::size_t scratch_floats,
                                std::int32_t* sel, std::int32_t* count,
-                               TreeTopo topo = {});
+                               int tree_mode = 0);
 
 /// MQA attention of `rows` query tokens at positions pos0 + t over the F16
 /// cache (one KV head, 16 query heads of 256, scale 1/16). With `sel`
@@ -344,7 +383,7 @@ void Attention(hipStream_t s, const float* q, int ldq, const __half* k_cache,
                const __half* v_cache, int pos0, int rows,
                const std::int32_t* sel, const std::int32_t* count, int sel_ld,
                float* out, int ldo = 4096, float* scratch = nullptr,
-               TreeTopo topo = {});
+               int tree_mode = 0);
 
 /// Router: p = sigmoid(logits); the top 10 of p + bias (ties: lower id);
 /// weights = p / max(sum p, 6.1035e-5) * scale. ids/weights [rows][10].
@@ -363,16 +402,11 @@ void MoeDown(hipStream_t s, const Mxfp4Experts& down, const float* h,
              const std::int32_t* ids, const float* weights, float* yslot,
              const float* norm_w, float* latn, int ldo, float eps, int rows);
 
-/// Bytes of per-engine zero-initialized device scratch for ArgmaxRows.
-[[nodiscard]] std::size_t ArgmaxScratchBytes();
-
 /// Index of the largest value of each row (lowest index on ties).
 /// With non-null `prob`, also the softmax probability of each argmax over
-/// the row's n values; with non-null `max_val`, also the winning logit (or NaN
-/// when the row contains only NaNs) so callers can check finiteness in one sync.
+/// the row's n values.
 void ArgmaxRows(hipStream_t s, const float* x, int ld, int n, int rows,
-                std::int32_t* out, float* prob = nullptr,
-                float* max_val = nullptr, void* scratch = nullptr);
+                std::int32_t* out, float* prob = nullptr);
 
 /// The `k` (at most 64) largest of the row's `n` values, best first: larger
 /// value, then lower index on ties (std::partial_sort with that comparator;
@@ -380,12 +414,6 @@ void ArgmaxRows(hipStream_t s, const float* x, int ld, int n, int rows,
 /// rest are -inf at index 0x7FFFFFFF. One block, radix select.
 void TopRow(hipStream_t s, const float* x, int n, int k, std::int32_t* ids,
             float* vals);
-
-/// Batched `TopRow` across `rows` rows of stride `ld` (`k <= 64`).
-/// If any element in row `r` (`0..n-1`) is non-finite (`NaN` or `+/-inf`),
-/// writes `NAN` to `vals[r * k]` so callers detect `NonfiniteLogits`.
-void TopRows(hipStream_t s, const float* x, int ld, int n, int rows, int k,
-             std::int32_t* ids, float* vals);
 
 /// Repacks raw Q8_0 blocks (34 bytes: F16 scale, 32 int8) into a Q8Matrix's
 /// arrays (lossless).
@@ -397,6 +425,15 @@ void RepackQ8(hipStream_t s, const void* raw, std::int8_t* qs, __half* d,
 /// Q8Matrix's arrays (iq4_nl = true, row stride ldq = Iq4NlRowStride(k)).
 void RepackIq4Nl(hipStream_t s, const void* raw, std::int8_t* qs, __half* d,
                  std::size_t blocks, int k, int ldq);
+/// Columns of the matrices that PackQ8Tails takes, and the bytes behind a
+/// row's codes that its packed scales fill.
+inline constexpr int kQ8TailCols = 3072, kQ8TailBytes = 128;
+/// Writes every row's scales into its padding too, in ten bits each: a GEMV
+/// reads them with the row, 128 bytes for 192. False, and the matrix must
+/// keep to `d`, when it has other columns or a scale without a code (scales
+/// of BF16 weights have one). Synchronizes `s`.
+[[nodiscard]] bool PackQ8Tails(hipStream_t s, const Q8Matrix& w);
+
 /// Repacks raw MXFP4 blocks (17 bytes: E8M0, 16 nibble bytes) into SoA.
 void RepackMxfp4(hipStream_t s, const void* raw, std::uint8_t* qs,
                  std::uint8_t* e, std::size_t blocks, int n, int k);

@@ -10,9 +10,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <gufo/ext/experimental/host_allocations.hpp>
 #include <gufo/ext/experimental/state_memory.hpp>
 #include <gufo/ext/state.hpp>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -23,12 +26,18 @@
 #include "src/models/nemochonk_nano/hip/nemochonk_kernels.hpp"
 #include "src/models/nemochonk_nano/hip/nemochonk_sparse_gemv.hpp"
 #include "src/models/nemochonk_nano/nemochonk_config.hpp"
+#include "src/models/nemochonk_nano/nemochonk_pass_plan.hpp"
 
 namespace gufo::core {
 class GgufReader;
 }
+namespace gufo::expert_stream {
+class Store;
+}
 
 namespace gufo::models::nemochonk {
+
+struct BlockWeights;
 
 /// Device views of one block's weights.
 struct DeviceBlock {
@@ -72,6 +81,9 @@ struct DeviceBlock {
   hipk::Q8Matrix latent_down{}, latent_up{};
   const float* routed_norm{};
   hipk::Mxfp4Experts up_exps{}, down_exps{};
+  /// Streamed routed experts: the expert store's layer (up_exps and
+  /// down_exps hold only their shapes); -1 when they are resident.
+  int moe_layer{-1};
   /// The expert scales keep the folded F16 weights exact (per matrix).
   bool fold_up{false}, fold_down{false};
   hipk::Q8Matrix up_shexp{}, down_shexp{};
@@ -109,6 +121,7 @@ struct PrefillCancelled : std::runtime_error {
 
 class Session {
 public:
+  ~Session();
   [[nodiscard]] std::size_t position() const { return pos_; }
   void set_position(std::size_t p) { pos_ = p; }
   [[nodiscard]] std::shared_ptr<mem::StateAccount> account() const;
@@ -118,6 +131,9 @@ public:
   /// values (the others are -inf): Engine::FullLogits recomputes the row.
   [[nodiscard]] float* logits() const { return logits_; }
   [[nodiscard]] bool logits_screened() const { return logits_screened_; }
+  /// The margin of screened logits: every row within it of the row's
+  /// maximum holds its value (0: the rows that can be the maximum).
+  [[nodiscard]] float logits_margin() const { return logits_margin_; }
 
   struct Mqa {
     __half* k{};
@@ -187,26 +203,83 @@ private:
   /// while contiguous).
   void Record(std::size_t pos0, const std::int32_t* tokens, int rows);
   float* h_last_{};
+  // Without MTP, the head input of screened logits (FullLogits' input; with
+  // MTP that is h_last_). Not session state: screened logits are made whole
+  // before a capture, and a restore writes whole ones.
+  std::shared_ptr<float> screen_x_;
+  [[nodiscard]] float* head_input() const {
+    return h_last_ != nullptr ? h_last_ : screen_x_.get();
+  }
+  /// A Verify leaves the GDP states and conv histories as they were before
+  /// its rows and logs the rows (hipk::GdpRowLog) in the engine's buffers;
+  /// Accept records the kept ones here. The next one-session pass applies
+  /// them as it starts each GDP block, everything else first applies them to
+  /// the session's buffers (SettleRollback). `owners` is the engine's record
+  /// of the sessions with rows in each of its two logs.
+  struct LogOwners {
+    std::vector<Session*> side[2];
+    void Drop(Session* s) {
+      for (auto& v : side)
+        std::erase(v, s);
+    }
+  };
+  struct PendingRollback {
+    hipk::GdpReplay replay;  // the first GDP block's (n == 0: none pending)
+    hipStream_t stream{};
+    std::shared_ptr<LogOwners> owners;
+  };
+  mutable PendingRollback pending_;
+  /// Applies the pending rows to the session's GDP buffers (on their
+  /// stream; with `wait`, also waits for it).
+  void SettleRollback(bool wait) const;
   std::size_t bytes_{0};
   std::size_t pos_{0};
   float* logits_{};
   bool logits_screened_{false};
+  float logits_margin_{0.0f};
+};
+
+/// How the trunk's routed experts are held.
+struct ExpertStreaming {
+  /// Keep the other weights resident and stream the routed experts from the
+  /// model files through a bounded device cache (gufo::expert_stream).
+  bool stream{false};
+  /// Most bytes the expert cache may take; nonzero implies `stream`. Zero:
+  /// what serving grants (TextRunnerExpertCacheClaim).
+  std::uint64_t cache_bytes{0};
+  /// Memory the host keeps resident beside the engine (the vision
+  /// encoder), counted when Load decides whether the model fits.
+  std::uint64_t other_resident_bytes{0};
+};
+
+/// How Load chose to stream: `needed` is what the resident model would take
+/// (weights, MTP, other_resident_bytes, a 4 GiB reserve) and `available`
+/// the host's available memory then; both are zero when streaming was asked
+/// for.
+struct ExpertStreamingDecision {
+  bool automatic{false};
+  std::uint64_t needed_bytes{0};
+  std::uint64_t available_bytes{0};
 };
 
 class Engine {
 public:
   /// Most rows one prefill pass runs; longer prompts take several passes.
   static constexpr int kPassRows = 32768;
-  /// Prompt passes up to this many rows use resident scratch; wider ones a
-  /// transient ScratchArena set (PrefillPassRows).
-  static constexpr int kNarrowPassRows = 4096;
+  /// Rows of serving's shared prompt passes while the experts stream (another
+  /// request could join or decodes); also their cache's narrow_rows.
+  static constexpr int kStreamedSharedPassRows = 2048;
+  /// Pass widths of the prompt plan (nemochonk_pass_plan.hpp). kLastPassRows is
+  /// also the resident scratch's rows (kNarrowPassRows while the experts
+  /// stream); wider passes use a transient ScratchArena set (PrefillPassRows).
+  static constexpr int kNarrowPassRows = nemochonk::kNarrowPassRows;
+  static constexpr int kLastPassRows = nemochonk::kLastPassRows;
   /// Most rows one Verify runs (the token plus its drafts).
   static constexpr int kMaxVerifyRows = 8;
-  /// Greedy MTP policy: up to kDraftDepth drafts, a further draft only after
-  /// one the MTP head gives at least kDraftGate probability. Measured (600
-  /// prompt tokens, 256 generated, wikitext / code): depth 2 54.0 / 51.2
-  /// tok/s, depth 3 ungated 51.8 / -, gated 0.5 54.3 / 51.6, 0.7 55.6 /
-  /// 52.8, 0.85 55.4 / 52.2.
+  /// Most MTP drafts a step (the layer was trained for three); how many of
+  /// them a pass verifies is up to VerifyPlanner and BatchVerifyPlanner. The
+  /// checks' fixed policy drafts on only after a draft of probability
+  /// kDraftGate.
   static constexpr int kDraftDepth = 3;
   /// Most drafts a long context match proposes (NemoChonkMtpDraftBackend).
   static constexpr int kLookupDepth = kMaxVerifyRows - 1;
@@ -234,10 +307,13 @@ public:
   /// token_embd and output are byte-identical to the trunk's and are not
   /// loaded twice). `reader`: the trunk GGUF already open (the host's),
   /// else it is opened here.
+  /// Streams the routed experts as `streaming` asks, and also when the
+  /// whole model would not fit the host's available memory.
   [[nodiscard]] static std::unique_ptr<Engine> Load(
       const std::string& model, std::size_t max_context, std::string* error,
       const std::string& mtp_model = {},
-      std::shared_ptr<const core::GgufReader> reader = {});
+      std::shared_ptr<const core::GgufReader> reader = {},
+      ExpertStreaming streaming = {});
 
   [[nodiscard]] const Config& config() const { return config_; }
   [[nodiscard]] std::size_t max_context() const { return max_context_; }
@@ -249,6 +325,13 @@ public:
     return mtp_reader_.get();
   }
   [[nodiscard]] std::size_t mtp_weight_bytes() const { return mtp_bytes_; }
+  /// The streamed experts' store; null when the experts are resident.
+  [[nodiscard]] expert_stream::Store* expert_store() const {
+    return expert_store_.get();
+  }
+  [[nodiscard]] const ExpertStreamingDecision& streaming_decision() const {
+    return streaming_decision_;
+  }
 
   /// The state one session holds, as declared to the core.
   [[nodiscard]] std::size_t session_bytes() const;
@@ -257,8 +340,8 @@ public:
 
   /// Runs `tokens` at the session's position and advances it. The logits of
   /// the last row go to the session's logits buffer when `logits` is set.
-  /// Splits into passes of at most kPassRows; with `yield`, calls it between
-  /// layer groups of each pass.
+  /// Splits into passes of at most PassLimit() rows; with `yield`, calls it
+  /// between layer groups of each pass.
   void Prefill(Session& s, std::span<const std::int32_t> tokens, bool logits,
                const PrefillYield* yield = nullptr);
   /// Whether one PrefillThrough of `consumed` tokens from `offset` can
@@ -268,16 +351,31 @@ public:
   /// Device bytes one in-pass checkpoint holds (preallocated for
   /// kMaxPassCheckpoints).
   [[nodiscard]] std::size_t PrefillCheckpointScratchBytes() const;
-  /// Rows the next prompt pass may run (at most `wanted` and kPassRows):
+  /// Rows the next prompt pass may run (at most `wanted` and PassLimit()):
   /// maps the wide scratch when the pass needs it and memory allows, else
   /// kNarrowPassRows. The mapping stays for the next wide passes until
-  /// ReleasePrefillScratch (the runner's Idle) or a failed pass.
+  /// ReleasePrefillScratch (after the runner's last prompt pass or at idle)
+  /// or a failed pass.
   [[nodiscard]] std::size_t PrefillPassRows(std::size_t wanted);
-  /// Whether a pass of `rows` rows could run now (no mapping).
-  [[nodiscard]] bool CanPrefillPassRows(std::size_t rows) const;
-  /// Unmaps the wide prefill scratch (no pass may be running).
+  /// Most rows one prompt pass runs: kPassRows, or kNarrowPassRows while
+  /// the experts stream.
+  [[nodiscard]] std::size_t PassLimit() const;
+  /// Rows of the next pass of a prompt with `remaining` tokens left, at most
+  /// `limit` and with the `cover` rows its captures need (PlanPassRows with
+  /// this engine's scratch).
+  [[nodiscard]] std::size_t PromptPassRows(
+      std::size_t remaining,
+      std::size_t limit = std::numeric_limits<std::size_t>::max(),
+      std::size_t cover = 0) const;
+  /// Most rows of a shared prompt pass: kNarrowPassRows, or
+  /// kStreamedSharedPassRows while the experts stream.
+  [[nodiscard]] std::size_t SharedPassRows() const;
+  /// Whether a pass of `rows` rows could run now. With demand mapping it maps
+  /// nothing; without, it allocates the wide scratch (then kept) if it fits.
+  [[nodiscard]] bool PreparePassRows(std::size_t rows);
+  /// Unmaps demand-mapped wide prefill scratch (no pass may be running).
   void ReleasePrefillScratch() noexcept;
-  /// Prefill of one pass (at most kPassRows tokens) that also captures the
+  /// Prefill of one pass (at most PassLimit() tokens) that also captures the
   /// ascending `boundaries` inside it (CanCaptureInPass each, at most
   /// kMaxPassCheckpoints): after the pass, `consume(i, checkpoint)` runs for
   /// each, synchronously. Each checkpoint equals the state a pass ending at
@@ -293,20 +391,24 @@ public:
   /// One token per row for a decode/verification batch of `rows` rows of the
   /// same session: logits of every row to `logits_out` [rows][vocab]
   /// (device).
+  /// With `screen` (and no `logits_out`), the session's logits are screened
+  /// with that margin (Session::logits_margin()).
   void Decode(Session& s, std::span<const std::int32_t> tokens,
-              float* logits_out, std::optional<float> screen = 0.0F);
+              float* logits_out, std::optional<float> screen = std::nullopt);
   /// Most sessions one DecodeBatch runs.
-  static constexpr int kMaxDecodeBatch = 8;
+  static constexpr int kMaxDecodeBatch = 16;
   /// One token for each of `sessions` (distinct, at most kMaxDecodeBatch) in
   /// one pass: row r is token r of session r, and its logits go to that
   /// session's logits(). The weights are read once for all rows; each row's
   /// bytes are those of a Decode of that session alone, MTP rows and h_last
   /// included.
+  /// With `screen`, every session's logits are screened with that margin.
   void DecodeBatch(std::span<Session* const> sessions,
                    std::span<const std::int32_t> tokens,
-                   std::optional<float> screen = 0.0F);
-  /// Most sessions one VerifyBatch runs, and most rows of any batch.
-  static constexpr int kMaxVerifyBatch = 8;
+                   std::optional<float> screen = std::nullopt);
+  /// Most sessions one VerifyBatch runs, and most rows of any batch: rows
+  /// that the sessions' tokens leave free verify drafts.
+  static constexpr int kMaxVerifyBatch = 16;
   static constexpr int kMaxBatchRows = 16;
   /// Verify of several sessions in one pass: session l runs `tokens[l]`
   /// (1..kMaxVerifyRows), its rows after those of the sessions before it;
@@ -335,13 +437,13 @@ public:
   /// (hipk::ScreenHead with that margin): the values of every row that can
   /// come within it of the row's maximum are the full head's, the others
   /// -inf (0: greedy verification, the argmax).
-  /// `tree_topo` specifies an optional <= 8-row speculative tree topology.
+  /// tree_mode (when rows == 4):
+  ///   0: linear chain [a, d0, d1, d2], parents [-1, 0, 1, 2]
+  ///   1: branch at 0  [a, d0, d1, d0_alt], parents [-1, 0, 1, 0]
+  ///   2: branch at 1  [a, d0, d1, d1_alt], parents [-1, 0, 1, 1]
   void Verify(Session& s, std::span<const std::int32_t> tokens,
               float* logits_out, std::optional<float> screen = {},
-              hipk::TreeTopo tree_topo = {});
-  /// Recomputes full Q8 logits for row `global_row` of the current pending
-  /// `Verify` / `VerifyBatch` pass into `logits_base + global_row * kVocab`.
-  void UnscreenVerifyRow(int global_row, float* logits_base);
+              int tree_mode = 0);
   /// Makes `row` (logits of the session's frontier, as Verify left them) the
   /// session's logits; `screened` as Verify's `screen`.
   void SetFrontierLogits(Session& s, const float* row, bool screened);
@@ -351,32 +453,24 @@ public:
   /// Keeps the first `keep` (1..rows) rows of the last Verify: the session
   /// stands after them, as if Decode had run just those tokens.
   void Accept(Session& s, int keep);
-  /// Commits the verified root-to-frontier path `accepted_rows` (strictly
-  /// increasing indices `0 == accepted_rows[0] < ... < verify_rows_`) of a
-  /// `Verify(..., tree_topo)` pass, compacting MQA KV/idx and MTP follow inputs
-  /// in hazard-free waves.
-  void AcceptTree(Session& s, std::span<const int> accepted_rows);
+  /// Commits the verified path ending at row `accept_row` (0..rows-1) of a
+  /// Verify(..., tree_mode) pass, copying row 3's MQA KV/idx into the branch
+  /// slot when tree_mode != 0 and accept_row == 3.
+  void AcceptTree(Session& s, int accept_row);
 
-  /// One pass of up to kPassRows tokens with the logits of every row in
+  /// One pass of up to PassLimit() tokens with the logits of every row in
   /// `logits_dev` [rows][vocab] (the oracle's teacher forcing).
   void PrefillRows(Session& s, std::span<const std::int32_t> tokens,
                    float* logits_dev);
   /// Argmax of each logits row (device ids).
   void Argmax(const float* logits, int rows, std::int32_t* ids_dev);
-  /// Argmax of each of `rows` logits rows (and optionally their winning logit
-  /// values) to the host via pinned DMA in a single stream synchronization.
+  /// Argmax of each of `rows` logits rows to the host (synchronizes); with
+  /// `values`, also each row's logit at its id (clamped to the row).
   void ArgmaxHost(const float* logits, int rows, std::int32_t* ids,
-                  float* max_vals = nullptr);
-  /// Device view of the last `ScreenHead` pass's compact survivor buffer
-  /// (`*count_dev` entries in `codes_dev` (`row * kVocab + id`), `vals_dev`,
-  /// and optional `lmax_dev` `[0..kMaxScreenRows)`).
-  void ScreenSurvivorsDevice(
-      const int** count_dev, const std::int32_t** codes_dev,
-      const float** vals_dev,
-      const std::uint32_t** lmax_dev = nullptr) const noexcept;
+                  float* values = nullptr);
 
   /// Rows the shortlist head rescores exactly.
-  static constexpr int kShortlist = 1536;
+  static constexpr int kShortlist = 2048;
   /// A greedy draft step: MtpDraft, then the shortlist's best token (lower
   /// position on ties) and its probability under the softmax of the
   /// shortlist's logits (synchronizes).
@@ -386,48 +480,30 @@ public:
   };
   [[nodiscard]] DraftPick MtpDraftGreedy(Session& s, std::int32_t token,
                                          int step);
-  /// Most candidates MtpDraftTop returns, and most sessions MtpDraftStepBatch
-  /// drafts in parallel.
+  /// Most candidates MtpDraftTop returns.
   static constexpr int kMaxDraftTop = 64;
-  static constexpr int kMaxDraftBatch = 4;
   /// A sampled draft step: MtpDraft, then the `k` (at most kMaxDraftTop)
   /// largest shortlist logits, best first (larger logit, then lower
   /// position), their ids to `ids` and logits to `logits` on the host
   /// (synchronizes).
   void MtpDraftTop(Session& s, std::int32_t token, int step, int k,
                    std::int32_t* ids, float* logits);
-  /// Two-step device-chained greedy tree draft (steps 0 and 1 back-to-back on
-  /// the GPU stream with step 1 reading step 0's winning device token id
-  /// directly, synchronizing once via pinned DMA).
-  void MtpDraftTree2(Session& s, std::int32_t token0, int k, std::int32_t* ids0,
-                     float* logits0, std::int32_t* ids1, float* logits1);
-  /// Three-step, two-branch device-chained greedy tree draft:
-  ///   - Step 0 (`token0` -> `ids0[0..k)`),
-  ///   - Step 1 batched (`M = 2`) over both `(ids0[0], ids0[1])` scored in a
-  ///     single `101 MB` 1-bit sign-matrix sweep (`SignScoresChunkTopPair` ->
-  ///     `ids1a[0..k)` and `ids1b[0..k)`),
-  ///   - Step 2 chained on device from `ids1a[0]` -> `ids2[0..k)`,
-  /// synchronizing once via pinned DMA.
-  void MtpDraftTree(Session& s, std::int32_t token0, int k, std::int32_t* ids0,
-                    float* logits0, std::int32_t* ids1a, float* logits1a,
-                    std::int32_t* ids1b, float* logits1b, std::int32_t* ids2,
-                    float* logits2);
-
-  struct BatchDraftReq {
-    Session* session{nullptr};
-    int slot{0};  // fixed lane 0..kMaxDraftBatch-1 across steps 0..kDraftDepth-1
-    std::int32_t token{0};
-    int top_k{1};  // 1: greedy ShortlistPick; >1: TopRow + MapIds
-  };
-  struct BatchDraftOut {
-    DraftPick greedy{};
-    std::int32_t top_ids[kMaxDraftTop]{};
-    float top_logits[kMaxDraftTop]{};
-  };
-  /// Runs one shared MTP forward + shortlist rescoring step across up to
-  /// `kMaxDraftBatch` concurrent sessions in parallel (synchronizes once).
-  void MtpDraftStepBatch(std::span<const BatchDraftReq> reqs, int step,
-                         std::span<BatchDraftOut> outs);
+  /// MtpDraftGreedy of up to kMaxVerifyBatch distinct sessions at once, one
+  /// MTP row each in one pass: picks[i] is what MtpDraftGreedy(*sessions[i],
+  /// tokens[i], step) returns (synchronizes). At step i > 0, every session
+  /// must have drafted step i - 1 in the previous batched call (any subset,
+  /// any order); the single-session calls keep their own steps.
+  void MtpDraftGreedyBatch(std::span<Session* const> sessions,
+                           std::span<const std::int32_t> tokens, int step,
+                           DraftPick* picks);
+  /// MtpDraftGreedyBatch with each session's own pick: top_k[i] == 0, its
+  /// MtpDraftGreedy pick to picks[i]; top_k[i] > 0 (at most kMaxDraftTop),
+  /// what MtpDraftTop(..., top_k[i], ...) gives, to ids and logits
+  /// [i][kMaxDraftTop] (host arrays; synchronizes).
+  void MtpDraftLanes(std::span<Session* const> sessions,
+                     std::span<const std::int32_t> tokens, int step,
+                     std::span<const int> top_k, DraftPick* picks,
+                     std::int32_t* ids, float* logits);
 
 private:
   struct Scratch;
@@ -440,11 +516,24 @@ private:
   };
   [[nodiscard]] StateLayout DeclareState() const;
   [[nodiscard]] Scratch& PrefillScratch(int rows);
+  /// Sets the rows of the pass whose final streams are read: without the MTP
+  /// head, the logit rows and the in-pass checkpoints'.
+  void FinalRows(Scratch& sc, int rows, int logit_rows) const;
+  /// The last block after its mixer (whose normed output is `mixed`) for
+  /// sc.final_rows only.
+  void FinishRows(const DeviceBlock& b, Scratch& sc, const _Float16* mixed);
+  /// Waits, asleep, for everything a prompt pass queued on stream_.
+  void FinishPrefill(const char* what);
   [[nodiscard]] bool WideFits() const;
+  /// Without demand mapping: allocates and carves wide_block_ (false when
+  /// the device refuses it).
+  [[nodiscard]] bool AllocateWideScratch();
   /// Address space of the wide prefill scratch, and the memory a wide pass
   /// needs beyond it.
   static constexpr std::size_t kWideArenaBytes = std::size_t{24} << 30;
   static constexpr std::size_t kWideSpare = std::size_t{512} << 20;
+  /// Alignment of the wide scratch's buffers in wide_block_.
+  static constexpr std::size_t kWideAlign = 256;
   /// One pass of `rows` tokens at `pos0`: the layer loop. Writes logits for
   /// the rows [rows - logit_rows, rows) to `logits_out`.
   /// With `follow`, the MTP rows catch up with the pass (MtpFollow).
@@ -453,34 +542,51 @@ private:
             bool follow);
   void Block(Session& s, Scratch& sc, int il, int rows, std::size_t pos0);
   /// The K, V and indexer-key rows of an MQA block for `xa` (sc.proj holds
-  /// them after; with `with_q`, the queries too).
+  /// them after; with `with_q`, the queries too). With `xq`, the indexer
+  /// query's LayerNorm of `xa` to sc.xq as well.
   void MqaStoreKv(const DeviceBlock& b, Session::Mqa& kv, Scratch& sc, int rows,
-                  std::size_t pos0, const float* xa, bool with_q);
+                  std::size_t pos0, const float* xa, bool with_q,
+                  bool xq = false);
   /// The mixer of block `il` for a DecodeBatch (sc.batch): the projections
   /// for every row at once, each row's cache work on its own session.
+  /// il < 0: the MTP layer's mixer (each lane's session's MTP cache).
   void BatchMixer(const DeviceBlock& b, int il, Scratch& sc, int rows);
+  /// MtpDraft of every session (MtpDraftGreedyBatch): each session's
+  /// hidden to draft_hidden_ [step][i], its shortlist ids and logits to
+  /// sl_ids_ / sl_logits_ [i][kShortlist].
+  void MtpDraftBatch(std::span<Session* const> sessions,
+                     std::span<const std::int32_t> tokens, int step);
   /// Rows [row0, row0 + rows) of a batched pass: one session's tokens from
-  /// pos0. `snap`: the lane's verification snapshots (Verify's layout).
+  /// pos0.
   struct Lane {
     Session* s;
     int row0;
     int rows;
     std::size_t pos0;
-    float* snap;
   };
   /// The layer loop and head over the lanes' rows (logits [rows][vocab]).
   void LanesPass(std::span<const Lane> lanes,
                  std::span<const std::int32_t> tokens, float* logits);
   /// MtpFollow for a lane of the last batched pass that keeps `keep` rows.
   void LaneFollow(const Lane& lane, int keep);
-  /// The lane's snapshots of GDP block `il` (null: none recorded).
-  [[nodiscard]] float* LaneSnap(const Lane& lane, int il) const;
-  /// Restores the GDP states after verification row keep - 1 from `snap`.
-  void Rollback(Session& s, const float* snap, int keep);
-  /// Floats of one lane's verification snapshots.
-  [[nodiscard]] std::size_t LaneSnapFloats() const;
+  /// LaneFollow(lane, 1) of every lane of a DecodeBatch, the MTP rows of
+  /// all lanes in one pass. False (doing nothing) when a lane's follow is
+  /// not exactly its one row before pos0.
+  bool LanesFollowOne(std::span<const Lane> lanes);
+  /// Records that the session keeps n rows of the last Verify or
+  /// VerifyBatch: its log rows row0 + (path & 15), row0 + ((path >> 4) & 15),
+  /// ... (Session::PendingRollback).
+  void KeepRows(Session& s, int row0, int n, std::uint32_t path);
+  /// Turns to the other log for a pass that records its rows, settling the
+  /// sessions that still have kept rows there.
+  void NextLog();
+  /// Hands the session's pending rows to the pass that applies them.
+  [[nodiscard]] static hipk::GdpReplay TakeReplay(Session& s);
   /// Sets b.fold_up / b.fold_down from the expert scale ranges (load time).
   void CheckMoeFold(DeviceBlock& b) const;
+  /// The streamed experts' store over the trunk's MoE blocks (Load).
+  void CreateExpertStore(const std::vector<BlockWeights>& blocks,
+                         std::uint64_t cache_bytes);
   /// y = W x: the prefill GEMM in prompt passes, else the decode GEMV.
   void Mm(Scratch& sc, const hipk::Q8Matrix& w, const float* x, int ldx,
           float* y, int ldy, int rows, hipk::Epilogue ep);
@@ -490,19 +596,47 @@ private:
             std::optional<float> screen = {});
   void MmRead(Scratch& sc, const hipk::Q8Matrix& w, const float* x, bool x_f16,
               int ldx, float* y, int ldy, int rows, hipk::Epilogue ep);
-  /// Attention mixer of an MQA block on `xa` into sc.upd.
+  /// Attention mixer of an MQA block on `xa` into sc.upd. Runs held experts
+  /// (Scratch::experts_held, with `add_later`) once the keys are selected.
   void MqaMixer(const DeviceBlock& b, Session::Mqa& kv, Scratch& sc, int rows,
-                std::size_t pos0, const float* xa);
+                std::size_t pos0, const float* xa, bool add_later = false);
+  /// Queues the block's routed experts, from the router to the normed latent
+  /// (sc.latn), on side_ (joined by lat_ev_), beside the block's mixer and
+  /// shared expert; false, queueing nothing, when not supported. With
+  /// `add_later` also their latent_up, to sc.lup: the caller's next residual
+  /// write adds sc.upd_add to the update. With `mx`, first makes xs, its norm.
+  /// With `routes_only` just the routes and the latent: RunExperts follows.
+  bool QueueExperts(const DeviceBlock& b, Scratch& sc, int rows,
+                    const float* xs, bool add_later, const float* mx = nullptr,
+                    bool routes_only = false);
+  void RunExperts(const DeviceBlock& b, Scratch& sc, int rows, bool add_later);
+  /// Weight prefetches of narrow passes (hipk::Prefetch) on side_: the block
+  /// after `b`'s input projection once `b`'s last Down is done, and what
+  /// follows `b`'s GDP mixer once its projection is.
+  void PrefetchInput(const DeviceBlock& b, int rows);
+  void PrefetchAfterGdp(const DeviceBlock& b);
+  [[nodiscard]] const hipk::Q8Matrix* NextInput(const DeviceBlock& b) const;
   /// Routed + shared experts into sc.upd (shared on `xf`, F16 values when
   /// `xf_f16`; routed on `xs`).
   void MoeFfn(const DeviceBlock& b, Scratch& sc, int rows, const float* xf,
               bool xf_f16, const float* xs);
+  /// Router logits and the top 10 of `xs` into sc.ids / sc.wts, on `on`
+  /// (stream_ when null).
+  void Route(const DeviceBlock& b, Scratch& sc, int rows, const float* xs,
+             hipStream_t on = nullptr);
+  /// A streamed block's Route on sc.xs before its mixer, then route_ev_.
+  void RouteEarly(const DeviceBlock& b, Scratch& sc, int rows);
+  /// The store's tables for the routes RouteEarly recorded, into the
+  /// experts' `table`.
+  void PrepareExperts(const DeviceBlock& b, Scratch& sc, int rows,
+                      hipk::Mxfp4Experts* up, hipk::Mxfp4Experts* down);
   /// MTP head over `rows` rows from MTP row `mpos0`: tokens (device), trunk
   /// or MTP hidden `h` [rows][3072]. The last row's normed MTP hidden goes
   /// to `hidden_out` when non-null.
+  /// Null `tokens`: one row of `token`.
   void MtpRows(Session& s, Scratch& sc, const std::int32_t* tokens,
                const float* h, int rows, std::size_t mpos0, float* hidden_out,
-               bool kv_only = false, bool all_hidden = false);
+               bool kv_only = false, std::int32_t token = 0);
   /// After a pass of sc rows at `pos0` that keeps `keep` rows: runs the MTP
   /// rows up to position pos0 + keep - 2 and saves h_last.
   void MtpFollow(Session& s, Scratch& sc, std::size_t pos0, int keep);
@@ -516,17 +650,40 @@ private:
   std::size_t max_context_{0};
   std::shared_ptr<const core::GgufReader> reader_;
   std::vector<DeviceBlock> blocks_;
+  /// Streamed routed experts (null: resident); the reader's files outlive it.
+  std::unique_ptr<expert_stream::Store> expert_store_;
+  int moe_layers_{0};
+  int last_moe_layer_{-1};  // the store's last prepared layer
+  ExpertStreamingDecision streaming_decision_;
+  hipEvent_t route_ev_{};  // a streamed block's routes are written
   hipk::Q8Matrix token_embd_{}, output_{};
   const float* output_norm_{};
   const float* hc_head_read_{};
   void* arena_{nullptr};
   std::size_t weight_bytes_{0};
   hipStream_t stream_{};
+  // Decode and verification run the latent down and the shared expert here,
+  // beside the routed experts on stream_: fork_ev_ hands over the FFN reads,
+  // lat_ev_ returns the latent, join_ev_ the shared expert's update.
+  hipStream_t side_{};
+  hipEvent_t fork_ev_{}, lat_ev_{}, join_ev_{};
+  // The MQA indexer's head weights (idx_ev_), beside side_'s experts.
+  hipStream_t idx_side_{};
+  hipEvent_t idx_ev_{};
+  unsigned* gdp_sync_{nullptr};   // hipk::GdpDecodeFused counters (stream_)
+  unsigned* gdp_pairs_{nullptr};  // hipk::GdpMegaArgs::pairs_done
+  unsigned gdp_launches_{0};      // that count into it
+  unsigned* down_done_{nullptr};  // hipk::ColGemvQ8's blocks done, and queued
+  unsigned down_queued_{0};
   std::unique_ptr<Scratch> prefill_scratch_;  // kNarrowPassRows, resident
   std::unique_ptr<mem::ScratchArena> prefill_arena_;  // wide_scratch_'s rows
   std::unique_ptr<Scratch> wide_scratch_;             // kPassRows
   std::size_t wide_set_{0};                           // its ScratchArena set
+  // Without demand mapping: wide_scratch_'s rows, from the first wide pass.
+  void* wide_block_{nullptr};
+  std::size_t wide_bytes_{0};  // its size (0: no wide passes)
   hipEvent_t cancel_ev_[2]{};  // pacing of the cancellation points
+  hipEvent_t pass_ev_{};       // the end of a prompt pass (FinishPrefill)
   std::unique_ptr<Scratch> decode_scratch_;
 
   // MTP head (sidecar or embedded in a combined Trunk+MTP GGUF).
@@ -543,6 +700,7 @@ private:
   /// the Q8 rows rescore the best kShortlist.
   std::uint32_t* sign_bits_{};
   float* sign_scale_{};
+  std::int32_t* sign_dims_{};
   hipk::SignMatrix sign_head_{};
   /// Q4 screen of the output head (greedy verification; with a drafter).
   hipk::ScreenMatrix screen_head_{};
@@ -551,26 +709,39 @@ private:
   /// Device buffers of derived weights (screen head, column copies).
   std::vector<void*> owned_;
   /// The down projection of a relu2 FFN: decode's column GEMV (zero inputs
-  /// skipped) when it applies, else Mm.
+  /// skipped) when it applies, else Mm; on `st` (null: stream_).
   void Down(Scratch& sc, const DeviceBlock& b, const hipk::Q8Matrix& w,
-            int rows);
-  float* sl_scores_{};        // [kVocab]
-  std::int32_t* sl_ids_{};    // [kShortlist]
-  float* sl_logits_{};        // [kShortlist]
-  float* mtp_hidden_{};       // [kMaxVerifyRows][3072]
-  std::int32_t* pick_ids_{};  // [kMaxVerifyRows] device argmax results
+            int rows, hipStream_t st = nullptr);
+  std::int32_t* sl_ids_{};  // [kMaxVerifyBatch][kShortlist]
+  float* sl_logits_{};      // [kMaxVerifyBatch][kShortlist]
+  float* mtp_hidden_{};     // [kMaxVerifyRows][3072]
+  // MtpDraftBatch: [kMaxVerifyRows steps][kMaxVerifyBatch][3072], and the
+  // sessions of each step's rows.
+  float* draft_hidden_{};
+  std::array<std::array<const Session*, kMaxVerifyBatch>, kMaxVerifyRows>
+      draft_rows_{};
+  std::int32_t* pick_ids_{};  // [kMaxBatchRows] device argmax results
   float* pick_prob_{};        // [kMaxVerifyRows]
-  std::int32_t* top_ids_{};   // [kMaxDraftBatch * kMaxDraftTop]
-  float* top_vals_{};         // [kMaxDraftBatch * kMaxDraftTop]
-  void* arg_workspace_{nullptr};
-  std::int32_t* host_pick_ids_{nullptr};  // pinned [kMaxDraftBatch * kMaxDraftTop]
-  float* host_pick_vals_{nullptr};        // pinned [kMaxDraftBatch * kMaxDraftTop]
-  float* batch_logits_{};     // [kMaxBatchRows][vocab]
-  float* batch_snap_{};       // lanes 1.. of VerifyBatch (lane 0: snap_)
-  float* lane_h_{};           // [kMaxVerifyRows][3072]: a lane's xh_all
+  // [kMaxVerifyBatch][kMaxDraftTop] device MtpDraftTop results
+  std::int32_t* top_ids_{};
+  float* top_vals_{};
+  /// Pinned host results the draft and argmax kernels write themselves
+  /// (read after the stream's synchronization, no copy launches); host_dev_
+  /// is its device address.
+  struct HostOut {
+    std::int32_t pick_token;
+    float pick_prob;
+    std::int32_t argmax[kMaxBatchRows];
+    float argmax_value[kMaxBatchRows];
+    std::int32_t top_ids[kMaxDraftTop];
+    float top_vals[kMaxDraftTop];
+  };
+  hip::HostAllocations host_storage_;  // host_out_, kept out of compaction
+  HostOut* host_out_{};
+  HostOut* host_dev_{};
+  float* batch_logits_{};  // [kMaxBatchRows][vocab]
+  float* lane_h_{};        // [kMaxVerifyRows][3072]: a lane's xh_all
   std::vector<Lane> verify_lanes_;
-  // Verification: recurrent state after each of the first rows - 1 rows,
-  // per GDP block ordinal.
   std::vector<int> gdp_ordinal_;  // per block, -1 for MQA
   int gdp_blocks_{0};
   // In-pass checkpoints [kMaxPassCheckpoints][...].
@@ -578,11 +749,18 @@ private:
   float* cp_conv_{};    // [GDP blocks][conv]
   float* cp_logits_{};  // [kVocab]
   float* cp_h_last_{};  // [3072]: the boundaries' head rows (h_last with MTP)
-  float* snap_{};
+  float* logs_{};       // the two verification row logs (RowLog)
+  /// Which of the two logs the last verification wrote: the next one applies
+  /// its kept rows while it writes the other.
+  int log_side_{0};
+  /// The sessions with pending rows in each log.
+  std::shared_ptr<Session::LogOwners> log_owners_ =
+      std::make_shared<Session::LogOwners>();
   std::size_t verify_pos0_{0};
   int verify_rows_{0};
-  hipk::TreeTopo verify_tree_topo_{};
-  std::array<std::int32_t, kMaxVerifyRows> verify_tokens_{};
+  bool verify_logged_{false};  // the last verification recorded its rows
+  int verify_tree_mode_{0};
+  std::int32_t verify_row3_token_{0};
   const Session* verify_session_{nullptr};
 };
 

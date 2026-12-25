@@ -1,6 +1,6 @@
 # Strix Halo Staging, Container Build & Benchmark Guide (`gfx1151`)
 
-Date: 2026-12-23  
+Date: 2026-12-25  
 Target hardware: AMD Strix Halo (Ryzen AI Max+ 395 / Radeon 8060S `gfx1151`, 40 CUs, 128 GB unified LPDDR5X, Linux x86_64 with `/dev/kfd` and `/dev/dri`)
 
 ---
@@ -38,9 +38,9 @@ sudo mkdir -p /models/nemochonk-nano-95b-a7b
 sudo chown "$USER" /models/nemochonk-nano-95b-a7b
 ```
 
-### 2.1 Option A (Recommended — `v0.5.0` `MXFP4-IQ4NL-Aggressive-MTP` or `v0.4.0` `MXFP4-Q8_0-MTP`)
+### 2.1 Option A (Recommended — `v0.6.0` `MXFP4-IQ4NL-Aggressive-MTP` or `v0.4.0` `MXFP4-Q8_0-MTP`)
 
-Strigid `v0.5.0`'s recommended production configuration (`89.5–103.6 tok/s` deterministic probes, `98.9–100.3 tok/s` code-edit, `122.7 tok/s` 4-stream concurrency, `54.22%` MTP acceptance) uses **native `MXFP4` 512-expert weights + surgical `IQ4_NL` dense/head + `Q8_0` embeddings/routers/latents/DSA-indexers** (`53.90 GB` / `50.20 GiB`), converted directly from [`Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF`](https://huggingface.co/Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF) (derived from [`mistralai/NemoChonk-Nano-95B-A7B-Preview`](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)) using the bundled `/usr/local/bin/strigid-quantize-dense` tool — no external `llama.cpp` clone required:
+Strigid `v0.6.0`'s recommended production configuration (`118.2–152.8 tok/s` deterministic probes, `134.5–155.4 tok/s` code-edit, `180.5–186.9 tok/s` 4-stream / `190.2 tok/s` sustained 8-stream concurrency, `2,723 tok/s` 8k prefill, `74.29%` MTP acceptance) uses **native `MXFP4` 512-expert weights + surgical `IQ4_NL` GDP/shared/dense/output + `Q8_0` global-MQA/routers/latents/DSA/LM-head** (`53.90 GB` / `50.20 GiB`), converted directly from [`Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF`](https://huggingface.co/Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF) (derived from [`mistralai/NemoChonk-Nano-95B-A7B-Preview`](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)) using the bundled `/usr/local/bin/strigid-quantize-dense` tool — no external `llama.cpp` clone required:
 
 1. **Download the native `MXFP4 + BF16 + MTP` master GGUF and 30-layer `BF16` ViT `mmproj`:**
    ```bash
@@ -124,8 +124,8 @@ sudo podman tag localhost/strigid:dev localhost/strigid:active
 ```
 
 The multi-stage [`Containerfile`](../deploy/strix-halo/Containerfile):
-1. Compiles `strigid` (`v0.5.0`) for `AMDGPU_TARGETS=gfx1151` (`RelWithDebInfo`).
-2. Builds `/usr/local/bin/strigid-quantize-dense` (`BF16 -> IQ4_NL/Q8_0` streaming converter), `/usr/local/bin/strigid-ngram-build`, `/usr/local/bin/strigid-tokenize`, and `/usr/local/bin/strigid-gemv-bench` (`gfx1151` Wave32 `Q8_0` + `IQ4_NL` GEMV microbenchmark).
+1. Compiles `strigid` (`v0.6.0`) for `AMDGPU_TARGETS=gfx1151` (`RelWithDebInfo`) and runs CPU/host verification gates (`strigid_core_tests`, `nemochonk_nano_probe_test`, `nemochonk_nano_text_test`, `nemochonk_nano_coupled_test`) during the build.
+2. Builds `/usr/local/bin/strigid-quantize-dense` (`BF16 -> IQ4_NL/Q8_0` streaming converter), `/usr/local/bin/strigid-ngram-build`, `/usr/local/bin/strigid-tokenize`, `/usr/local/bin/strigid-gemv-bench`, `/usr/local/bin/strigid-prefill-bench`, `/usr/local/bin/strigid-ppl-eval`, and the bit-exactness GPU oracles (`strigid-spec-check`, `strigid-batch-check`, `strigid-rollback-check`, `strigid-activations-test`, `strigid-recurrence-test`, `strigid-indexer-test`).
 3. Stages the runtime closure into `ghcr.io/gufo-org/toolboxes/gufo-runtime:0.43.0` with `ENTRYPOINT ["/usr/local/bin/strigid"]`.
 
 ### 3.1 Optional: Building a Custom `.sngram` Continuation Table
@@ -167,7 +167,7 @@ sudo podman run -d --name strigid \
   -e STRIGID_NEMOCHONK_DEFAULT_EFFORT=low \
   -e STRIGID_NGRAM_PATH=/models/nemochonk.sngram \
   localhost/strigid:active \
-  serve --host 0.0.0.0 --port 8080 --sessions 4 --max-request-bytes 33554432 \
+  serve --host 0.0.0.0 --port 8080 --sessions 8 --max-request-bytes 33554432 \
   llm --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf \
       --mmproj /models/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf \
       --served-model-name nemochonk-nano-95b-a7b \

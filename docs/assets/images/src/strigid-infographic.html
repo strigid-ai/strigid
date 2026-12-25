@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Strigid v0.5.0 — Strix Halo (gfx1151) Inference Engine Infographic</title>
+<title>Strigid v0.6.0 — Strix Halo (gfx1151) Inference Engine Infographic</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
@@ -401,7 +401,7 @@
 
   .rf-row {
     display: grid;
-    grid-template-columns: 192px 1fr 112px;
+    grid-template-columns: 222px 1fr 82px;
     align-items: center;
     gap: 10px;
   }
@@ -620,13 +620,13 @@
         </svg>
       </div>
       <div>
-        <div class="eyebrow">MIT Open Source · Clean-Room Fork of Gufo v0.44.0 · ROCm 10.1 C++20 / HIP + Rust</div>
+        <div class="eyebrow">MIT Open Source · Clean-Room Gufo v0.45.0 + IQ4_NL Fusion · ROCm 10.1 C++20 / HIP + Rust</div>
         <div class="title-row">
           <h1>Strigid</h1>
-          <span class="version-tag">v0.5.0 · gfx1151</span>
+          <span class="version-tag">v0.6.0 · gfx1151</span>
         </div>
         <p class="subtitle">
-          Roofline-optimised inference engine for <strong>Mistral 5 Nano</strong> (<span class="mono">NemoChonk-Nano-95B-A7B</span>, 95.2B total / 6.7B active) with surgical <strong>IQ4_NL + Q8_0</strong> mixed-dense HIP kernels, native 30-layer ViT vision, and co-resident <strong>MiniMax-H3-Image</strong> on 128 GB <strong>AMD Strix Halo</strong>.
+          Roofline-optimised inference engine for <strong>Mistral 5 Nano</strong> (<span class="mono">NemoChonk-Nano-95B-A7B</span>, 95.2B total / 6.7B active) with single-launch <strong>IQ4_NL + Q8_0</strong> GDP megakernels, RaBitQ 1+2-bit head screen, 0.14 s ViT vision, and co-resident <strong>MiniMax-H3-Image</strong> on 128 GB <strong>AMD Strix Halo</strong>.
         </p>
       </div>
     </div>
@@ -651,46 +651,46 @@
   <section class="kpi-grid">
     <div class="kpi-card focal">
       <div class="kpi-top">
-        <span class="kpi-label">Greedy MTP Decode</span>
-        <span class="badge badge-accent">+17% to +34% · 6/6</span>
+        <span class="kpi-label">Code-Edit &amp; Probes</span>
+        <span class="badge badge-accent">+86.5% · 2.12× v0.4</span>
       </div>
       <div>
-        <span class="kpi-num">103.6</span><span class="kpi-unit">tok/s</span>
+        <span class="kpi-num">155.4</span><span class="kpi-unit">tok/s</span>
       </div>
-      <div class="kpi-foot"><strong>89.8–103.6 tok/s</strong> probes (<strong>1,050+</strong> JSON burst) · <strong>2.62x</strong> over 39.6 tok/s AR</div>
+      <div class="kpi-foot"><strong>134.5–155.4 tok/s</strong> edit · <strong>118.2–152.8</strong> probes · <strong>72.6 tok/s</strong> pure AR (MTP off)</div>
     </div>
 
     <div class="kpi-card">
       <div class="kpi-top">
-        <span class="kpi-label">Code-Edit &amp; Agent</span>
-        <span class="badge badge-blue">104.6 pk · +16–21%</span>
+        <span class="kpi-label">Tool-Call &amp; Code</span>
+        <span class="badge badge-blue">74.29% MTP Yield</span>
       </div>
       <div>
-        <span class="kpi-num">100.1</span><span class="kpi-unit">tok/s</span>
+        <span class="kpi-num">119.5</span><span class="kpi-unit">tok/s</span>
       </div>
-      <div class="kpi-foot"><strong>77.6 tok/s</strong> tool-call (84.3 pk) · <strong>74.5 tok/s</strong> think · <strong>69.5 tok/s</strong> sampled code</div>
+      <div class="kpi-foot"><strong>119.5 / 94.0 tok/s</strong> tools (<strong>0.52 s</strong>) · <strong>107.9 / 98.4</strong> code · <strong>91.8</strong> think</div>
     </div>
 
     <div class="kpi-card">
       <div class="kpi-top">
-        <span class="kpi-label">4-Slot Concurrency</span>
-        <span class="badge badge-green">+13.2% · 4 × 262k</span>
+        <span class="kpi-label">8-Slot Concurrency</span>
+        <span class="badge badge-green">+47.1% · 8 × 262k</span>
       </div>
       <div>
-        <span class="kpi-num">122.7</span><span class="kpi-unit">tok/s</span>
+        <span class="kpi-num">186.9</span><span class="kpi-unit">tok/s</span>
       </div>
-      <div class="kpi-foot"><strong>106.6 tok/s</strong> @ 2 streams (56.1/stream) · <strong>122.7 tok/s</strong> @ 4 streams (32.3/stream)</div>
+      <div class="kpi-foot"><strong>156.6</strong> @ 2 · <strong>180.5–186.9</strong> @ 4 (<strong>205.7</strong> dec) · <strong>175.6</strong> @ 8 (<strong>190.2</strong> dec)</div>
     </div>
 
     <div class="kpi-card">
       <div class="kpi-top">
-        <span class="kpi-label">96-Tile Prefill</span>
-        <span class="badge badge-amber">1.86x IQ4_NL GEMV</span>
+        <span class="kpi-label">SwapHalves Prefill</span>
+        <span class="badge badge-amber">+19%–22% · 0.68 s Warm</span>
       </div>
       <div>
-        <span class="kpi-num">2,290</span><span class="kpi-unit">tok/s</span>
+        <span class="kpi-num">2,723</span><span class="kpi-unit">tok/s</span>
       </div>
-      <div class="kpi-foot"><strong>2,290 tok/s</strong> @ 8k (2,379 Q8_0) · <strong>2,194 tok/s</strong> @ 32k · <strong>2,166</strong> @ 100k · <strong>0.79 s</strong> warm</div>
+      <div class="kpi-foot"><strong>2,723 tok/s</strong> @ 8k · <strong>2,669 tok/s</strong> @ 32k · <strong>2,570 tok/s</strong> @ 100k · <strong>0.14 s</strong> ViT</div>
     </div>
   </section>
 
@@ -699,50 +699,50 @@
     <!-- Left: End-to-End Streaming HTTP Throughput -->
     <div class="panel">
       <div class="panel-head">
-        <span class="panel-title">End-to-End Streaming HTTP Decode Throughput (v0.5.0)</span>
-        <span class="panel-sub">Mistral 5 Nano 95B-A7B (Aggressive IQ4_NL/Q8_0 + MXFP4) · Scale: 0–130 tok/s</span>
+        <span class="panel-title">End-to-End Streaming HTTP Decode Throughput (v0.6.0)</span>
+        <span class="panel-sub">Mistral 5 Nano 95B-A7B (Aggressive IQ4_NL/Q8_0 + MXFP4) · Scale: 0–200 tok/s</span>
       </div>
 
       <div class="bar-list">
         <div class="bar-row">
-          <div class="bar-name">Autoregressive Baseline <span>(Q8_0 MTP off)</span></div>
-          <div class="bar-track"><div class="bar-fill fill-muted" style="width: 30.5%;"></div></div>
-          <div class="bar-val">39.6 tok/s</div>
+          <div class="bar-name">Pure-AR Screened <span>(MTP off, 1.83× v0.4)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-muted" style="width: 36.3%;"></div></div>
+          <div class="bar-val">72.6 tok/s</div>
         </div>
         <div class="bar-row">
-          <div class="bar-name">Sampled — Code <span>(GPU TopRows, T=1)</span></div>
-          <div class="bar-track"><div class="bar-fill fill-blue" style="width: 53.5%;"></div></div>
-          <div class="bar-val">69.5 tok/s</div>
+          <div class="bar-name">Thinking — Reasoning <span>(greedy, +23.2%)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-slate" style="width: 45.9%;"></div></div>
+          <div class="bar-val">91.8 tok/s</div>
         </div>
         <div class="bar-row">
-          <div class="bar-name">Thinking — Reasoning / Code <span>(greedy)</span></div>
-          <div class="bar-track"><div class="bar-fill fill-slate" style="width: 57.3%;"></div></div>
-          <div class="bar-val">74.5 tok/s</div>
+          <div class="bar-name">Sampled — Code <span>(Coupled/Near, T=1)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-blue" style="width: 49.2%;"></div></div>
+          <div class="bar-val">98.4 tok/s</div>
         </div>
         <div class="bar-row">
-          <div class="bar-name">Thinking — Tool Call <span>(80/80, 0.63 s)</span></div>
-          <div class="bar-track"><div class="bar-fill fill-slate" style="width: 59.7%;"></div></div>
-          <div class="bar-val">77.6 tok/s</div>
+          <div class="bar-name">Code Gen — Greedy <span>(112.0 pk, +51.7%)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-slate" style="width: 53.9%;"></div></div>
+          <div class="bar-val">107.9 tok/s</div>
         </div>
         <div class="bar-row">
-          <div class="bar-name"><strong>Code Edit — Sampled / Greedy</strong> <span>(104.6 pk)</span></div>
-          <div class="bar-track"><div class="bar-fill fill-accent" style="width: 77.0%;"></div></div>
-          <div class="bar-val accent">100.1 tok/s</div>
+          <div class="bar-name">Thinking — Tool Call <span>(80/80, 0.52 s)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-blue" style="width: 59.8%;"></div></div>
+          <div class="bar-val">119.5 tok/s</div>
         </div>
         <div class="bar-row">
-          <div class="bar-name"><strong>Greedy MTP Probes</strong> <span>(math/DAG/JSON)</span></div>
-          <div class="bar-track"><div class="bar-fill fill-accent" style="width: 79.7%;"></div></div>
-          <div class="bar-val accent">103.6 tok/s</div>
+          <div class="bar-name"><strong>Greedy MTP Probes</strong> <span>(math/C++20/DAG)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-accent" style="width: 76.4%;"></div></div>
+          <div class="bar-val accent">152.8 tok/s</div>
         </div>
         <div class="bar-row">
-          <div class="bar-name">Concurrent — 2 Active Streams</div>
-          <div class="bar-track"><div class="bar-fill fill-dark" style="width: 82.0%;"></div></div>
-          <div class="bar-val">106.6 tok/s</div>
+          <div class="bar-name"><strong>Code Edit — Greedy / Sampled</strong> <span>(134.5 T=1)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-accent" style="width: 77.7%;"></div></div>
+          <div class="bar-val accent">155.4 tok/s</div>
         </div>
         <div class="bar-row">
-          <div class="bar-name">Concurrent — 4 Active Streams</div>
-          <div class="bar-track"><div class="bar-fill fill-dark" style="width: 94.4%;"></div></div>
-          <div class="bar-val">122.7 tok/s</div>
+          <div class="bar-name">Concurrent — 4 / 8 Streams <span>(205.7 dec)</span></div>
+          <div class="bar-track"><div class="bar-fill fill-dark" style="width: 93.5%;"></div></div>
+          <div class="bar-val">186.9 tok/s</div>
         </div>
       </div>
 
@@ -752,8 +752,8 @@
           <span class="sm-v"><span class="mono">+0.68%</span> Wiki · <span class="mono">+0.20%</span> Code · <span class="mono">0.0137</span> KL · <span class="mono">95%</span> Top-1</span>
         </div>
         <div class="sub-metric-item">
-          <span class="sm-k">MTP Yield &amp; Structured Output</span>
-          <span class="sm-v"><span class="mono">54.22%</span> MTP · <span class="mono">30/30</span> JSON · <span class="mono">80/80</span> Tools (<span class="mono">0.63 s</span>)</span>
+          <span class="sm-k">VerifyPlanner Yield &amp; Structured Output</span>
+          <span class="sm-v"><span class="mono">74.29%</span> MTP · <span class="mono">30/30</span> JSON · <span class="mono">80/80</span> Tools (<span class="mono">0.52 s</span>)</span>
         </div>
       </div>
     </div>
@@ -767,45 +767,45 @@
 
       <div class="roofline-list">
         <div class="rf-row">
-          <div class="bar-name">head Q8_0 <span>(262k × 3072)</span></div>
-          <div class="rf-track"><div class="bar-fill fill-dark" style="width: 92.7%;"></div><div class="rf-peak-line"></div></div>
-          <div class="bar-val">237.2 GB/s</div>
+          <div class="bar-name">head Q8_0 <span>(95.5% · RaBitQ scr)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-dark" style="width: 95.5%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val">244.5 GB/s</div>
         </div>
         <div class="rf-row">
-          <div class="bar-name"><strong>gdp_qkvg IQ4_NL</strong> <span>(1.86× faster)</span></div>
-          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 86.5%;"></div><div class="rf-peak-line"></div></div>
-          <div class="bar-val accent">221.5 GB/s</div>
+          <div class="bar-name"><strong>gdp_qkvg IQ4_NL</strong> <span>(1.88× · Mega)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 87.1%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val accent">223.1 GB/s</div>
         </div>
         <div class="rf-row">
-          <div class="bar-name"><strong>dense_up IQ4_NL</strong> <span>(1.84× faster)</span></div>
-          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 83.6%;"></div><div class="rf-peak-line"></div></div>
-          <div class="bar-val accent">214.1 GB/s</div>
+          <div class="bar-name"><strong>dense_up IQ4_NL</strong> <span>(98.7 µs, 1.78×)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 84.0%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val accent">215.1 GB/s</div>
         </div>
         <div class="rf-row">
-          <div class="bar-name"><strong>mqa_out IQ4_NL</strong> <span>(1.79× faster)</span></div>
+          <div class="bar-name"><strong>mqa_out IQ4_NL</strong> <span>(34.1 µs, 1.78×)</span></div>
           <div class="rf-track"><div class="bar-fill fill-accent" style="width: 81.1%;"></div><div class="rf-peak-line"></div></div>
-          <div class="bar-val accent">207.5 GB/s</div>
+          <div class="bar-val accent">207.7 GB/s</div>
         </div>
         <div class="rf-row">
-          <div class="bar-name"><strong>up_shexp IQ4_NL</strong> <span>(1.76× faster)</span></div>
-          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 78.6%;"></div><div class="rf-peak-line"></div></div>
-          <div class="bar-val accent">201.3 GB/s</div>
+          <div class="bar-name"><strong>up_shexp IQ4_NL</strong> <span>(side_ overlap)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-accent" style="width: 77.2%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val accent">197.7 GB/s</div>
         </div>
         <div class="rf-row">
-          <div class="bar-name">gdp_out IQ4_NL <span>(L0 no-stage)</span></div>
-          <div class="rf-track"><div class="bar-fill fill-blue" style="width: 72.1%;"></div><div class="rf-peak-line"></div></div>
-          <div class="bar-val">184.7 GB/s</div>
+          <div class="bar-name">gdp_out IQ4_NL <span>(Mega striped)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-blue" style="width: 71.8%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val">183.9 GB/s</div>
         </div>
         <div class="rf-row">
-          <div class="bar-name">latent_up Q8_0 <span>(2.08× r=3 fix)</span></div>
-          <div class="rf-track"><div class="bar-fill fill-blue" style="width: 67.9%;"></div><div class="rf-peak-line"></div></div>
-          <div class="bar-val">173.7 GB/s</div>
+          <div class="bar-name">latent_up Q8_0 <span>(13.3 µs, side_)</span></div>
+          <div class="rf-track"><div class="bar-fill fill-blue" style="width: 73.5%;"></div><div class="rf-peak-line"></div></div>
+          <div class="bar-val">188.1 GB/s</div>
         </div>
       </div>
 
       <div class="rf-note">
-        <span><strong>Direct BF16 → IQ4_NL Fidelity:</strong> 200 trunk dense/GDP tensors in 4.5-bit <code>IQ4_NL</code> (WikiText-2 PPL <code>6.68 → 6.73</code>, Code PPL <code>2.453 → 2.458</code>, p99 KL <code>0.111</code>).</span>
-        <span class="badge badge-green">0 Double-Quant</span>
+        <span><strong>Bit-Exact GPU Oracles:</strong> <code>0</code> diffs across <code>rollback-check</code>, <code>spec-check</code>, <code>batch-check</code>, <code>2^32</code> FP32 activations, and <code>FP8</code> tie-overflow tests.</span>
+        <span class="badge badge-green">0 Diffs · 0 Double-Quant</span>
       </div>
     </div>
   </section>
@@ -815,26 +815,26 @@
     <div class="pillar">
       <div class="pillar-head">
         <span class="pillar-idx">01</span>
-        <span class="pillar-title">gfx1151 IQ4_NL + MXFP4 HIP Kernels</span>
+        <span class="pillar-title">IQ4_NL Megakernels &amp; SwapHalves WMMA</span>
       </div>
       <ul class="bullet-list">
-        <li><strong>Dual-v_perm_b32 IQ4_NL Unpack:</strong> Zero-interleave <code>RepackIq4NlKernel</code> + odd-256B channel padding decodes 4.5-bit Gaussian weights in registers with zero LDS tables (<code>1.76–1.86×</code> faster GEMV).</li>
-        <li><strong>L0 Un-Staged Short-K GEMV:</strong> Skips LDS staging barriers on <code>k &lt;= 1536</code> verify passes (<code>rows=3..4</code>), cutting 3-row <code>gdp_out</code> to <code>15.8 µs</code> and <code>latent_up</code> to <code>14.4 µs</code>.</li>
-        <li><strong>96-Tile MoeRegW &amp; Ballot MoE:</strong> <code>4096</code>-tok shared prefill tiles + <code>v_perm_b32</code> MXFP4 + ReLU² wave32 ballot (~44% fewer FMAs).</li>
-        <li><strong>Fused KV+FP8 &amp; Zero-LDS GDP:</strong> <code>StoreMqaKvIdx</code>, <code>GdpRecurFused</code>, and OCP FP8 E4M3 DSA indexer (<code>-2.1 GiB</code> RAM).</li>
+        <li><strong>Single-Launch IQ4_NL GdpMega &amp; GdpBatchMega:</strong> Fuses <code>18,432</code> <code>IQ4_NL</code> <code>q|k|v|gate</code> + <code>96</code> <code>Q8_0</code> <code>alpha|beta</code> + conv1d + recurrence + striped <code>IQ4_NL</code> <code>gdp_out</code> (<code>19.30 ms</code> 3-row 95B verify).</li>
+        <li><strong>Dual-Stream side_ MoE Overlap &amp; Prefetch:</strong> Runs <code>QueueExperts</code> router/latents on <code>side_</code> and indexer heads on <code>idx_side_</code> concurrently with mixers + LLC weight prefetch.</li>
+        <li><strong>SwapHalves v_permlanex16 WMMA &amp; 112-Row MoeRegW:</strong> Halves <code>IQ4_NL</code> WMMA VALU unpack instructions (<code>2,723 tok/s</code> @ 8k, <code>+14.5%</code> faster than <code>Q8_0</code>).</li>
+        <li><strong>Zero-Copy GdpReplayRows &amp; FP8 DSA:</strong> Two-sided GDP row log removes <code>1.5 GB</code> <code>batch_snap_</code> (<code>0.10 ms</code> accept) + OCP FP8 E4M3 indexer.</li>
       </ul>
     </div>
 
     <div class="pillar">
       <div class="pillar-head">
         <span class="pillar-idx">02</span>
-        <span class="pillar-title">4-Tier Speculative + TopRows</span>
+        <span class="pillar-title">RaBitQ Screen &amp; 16-Row Batch Planner</span>
       </div>
       <ul class="bullet-list">
-        <li><strong>54.22% MTP Draft Acceptance:</strong> Preserving <code>output</code> &amp; <code>blk.40</code> MTP in <code>Q8_0</code> with direct-from-<code>BF16</code> trunk weights lifts acceptance to <code>2.37 tok/step</code> across 35k drafts.</li>
-        <li><strong>8-Seat Hybrid StrigidTreeTopo:</strong> Bitmask tree verifier short-circuits Step-2 GPU MTP on session 4-gram hits and gates the <code>GemvQ8&lt;8&gt;</code> cliff.</li>
-        <li><strong>Batched GPU TopRows Sampling:</strong> 4-pass 8-bit LDS radix select shrinks <code>T &gt; 0</code> D2H copies from <code>4.19 MB</code> to <code>640 B</code> in <code>~25 µs</code>.</li>
-        <li><strong>131k Session + .sngram + Grammar:</strong> <code>O(1)</code> prompt ring + <code>128 MiB</code> OS-page-cached Misra-Gries <code>.sngram</code> + 100%-exact JSON/tool grammar drafting.</li>
+        <li><strong>RaBitQ 1+2-Bit Walsh-Hadamard ScreenHead:</strong> 2-round rotated sketch eliminates <code>~348 MB</code>/step of LM-head DRAM reads (<code>72.6 tok/s</code> pure AR; <code>-250 MB</code> VRAM).</li>
+        <li><strong>74.29% MTP Yield via Dynamic VerifyPlanner:</strong> <code>1,536</code>-dim sign shortlist (<code>1.77 ms</code>/draft) + calibrated chain/tree planner lifts draft yield by <code>+20.1 pp</code>.</li>
+        <li><strong>16-Row BatchVerifyPlanner &amp; MtpDraftLanes:</strong> Lockstep batched GPU MTP drafting + dynamic row allocation across <code>8 × 262k</code> sessions (<code>205.7 tok/s</code> sustained decode).</li>
+        <li><strong>Coupled &amp; Sampled Guided + 131k/.sngram:</strong> Gumbel-max <code>CoupledSampling</code>, <code>CollectNear</code>, sampled <code>GuidedForced</code> tool grammar, <code>131k</code> ring, and <code>128 MiB</code> <code>.sngram</code>.</li>
       </ul>
     </div>
 
@@ -857,25 +857,25 @@
           <div class="seg-free"></div>
         </div>
         <div class="mem-legend">
-          <span class="leg-item"><i class="swatch" style="background:#22252A;"></i>50.2G 95B+MTP</span>
+          <span class="leg-item"><i class="swatch" style="background:#22252A;"></i>50.0G 95B+MTP</span>
           <span class="leg-item"><i class="swatch" style="background:#C83A22;"></i>3.1G ViT</span>
-          <span class="leg-item"><i class="swatch" style="background:#1F5785;"></i>10.1G 4×262k</span>
+          <span class="leg-item"><i class="swatch" style="background:#1F5785;"></i>8×262k Demand</span>
           <span class="leg-item"><i class="swatch" style="background:#7D9EC0;"></i>16G Cache</span>
-          <span class="leg-item"><i class="swatch" style="background:#CBE0D2;border:1px solid #9BBCA6;"></i>~49–55G Free</span>
+          <span class="leg-item"><i class="swatch" style="background:#CBE0D2;border:1px solid #9BBCA6;"></i>55.2G Free</span>
         </div>
       </div>
 
       <ul class="bullet-list">
-        <li><strong>Native 30-Layer HIP ViT Vision:</strong> <code>0.39–0.51 s</code> image understanding via <code>--mmproj</code> with zero preset or container switching.</li>
-        <li><strong>Co-Resident MiniMax-H3-Image:</strong> <code>StrigidMemoryArbiter</code> trims prompt cache in <code>&lt;0.8 s</code> to run <code>1024×1024</code> image generation on <code>/v1/images/*</code> while keeping the 95B LLM resident (<code>&gt;=17.1–21.9 GiB</code> free; <code>0.29 s</code> chat resume).</li>
+        <li><strong>0.14 s Native 30-Layer HIP ViT Vision:</strong> <code>3.6×</code> faster image understanding via <code>HostAllocations</code> pinned <code>--mmproj</code> upload with zero model swapping.</li>
+        <li><strong>Co-Resident MiniMax-H3-Image:</strong> <code>StrigidMemoryArbiter</code> trims prompt cache in <code>&lt;0.8 s</code> to run <code>1024×1024</code> image generation on <code>/v1/images/*</code> while keeping the 95B LLM resident (<code>20.0 GiB</code> free post-118k; <code>0.79 s</code> chat resume).</li>
       </ul>
     </div>
   </section>
 
   <!-- FOOTER -->
   <footer class="footer">
-    <span><strong>github.com/strigid-ai/strigid</strong> · Bundled <code>strigid-quantize-dense</code> + Podman <code>Containerfile</code> (ROCm 10.1 + CWSR)</span>
-    <span>Cold load: <strong>~25 s</strong> · <strong>55.0 GiB</strong> MemAvailable free · Zero proprietary binaries inspected</span>
+    <span><strong>github.com/strigid-ai/strigid</strong> · Bundled <code>strigid-quantize-dense</code> + GPU Oracles + Podman <code>Containerfile</code> (ROCm 10.1)</span>
+    <span>Cold load: <strong>21.9 s</strong> · <strong>55.2 GiB</strong> MemAvailable (8 slots) · Clean-room MIT</span>
   </footer>
 
 </div>

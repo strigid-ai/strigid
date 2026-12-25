@@ -51,9 +51,9 @@ Environment=STRIGID_NGRAM_PATH=/models/nemochonk.sngram
 # Environment=STRIGID_IMAGE_FREE_TARGET_MIB=16384
 # Environment=STRIGID_IMAGE_BACKEND_URL=http://127.0.0.1:18733
 # Environment=STRIGID_IMAGE_MODEL_ID=minimax-h3-image
-# Default v0.5.0 model is Aggressive IQ4_NL mixed-dense (MXFP4 experts + IQ4_NL dense/head + Q8_0 routers/latents/indexers);
+# Default v0.6.0 model is Aggressive IQ4_NL mixed-dense (MXFP4 experts + IQ4_NL dense/head + Q8_0 routers/latents/indexers);
 # pass NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf instead for the full 8-bit Q8_0 dense configuration.
-Exec=serve --host 0.0.0.0 --port 8735 --sessions 4 --max-request-bytes 33554432 --api-key-file /run/strigid-api-keys llm --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf --mmproj /models/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf --served-model-name nemochonk-nano-95b-a7b --accept-any-model --context 262144 --max-tokens 32768 --reasoning-budget 2048 --thinking-answer-room 1024 --cache-ram-bytes 17179869184 --speculative mtp
+Exec=serve --host 0.0.0.0 --port 8735 --sessions 8 --max-request-bytes 33554432 --api-key-file /run/strigid-api-keys llm --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf --mmproj /models/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf --served-model-name nemochonk-nano-95b-a7b --accept-any-model --context 262144 --max-tokens 32768 --reasoning-budget 2048 --thinking-answer-room 1024 --cache-ram-bytes 17179869184 --speculative mtp
 StopTimeout=120
 
 [Service]

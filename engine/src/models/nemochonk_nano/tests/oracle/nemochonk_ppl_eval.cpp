@@ -286,7 +286,7 @@ void WriteWindowJson(std::ostream& os, const WindowSummary& w) {
 int main(int argc, char** argv) {
   std::string model, text_path, ids_path, out_json, label = "model";
   std::string write_ref, read_ref, mode = "decode";
-  int chunk_len = 512, max_chunks = 0, batch = Engine::kMaxDecodeBatch;
+  int chunk_len = 512, max_chunks = 0, batch = std::min(8, Engine::kMaxDecodeBatch);
   int bos_per_chunk = 1;
 
   for (int i = 1; i < argc; ++i) {
