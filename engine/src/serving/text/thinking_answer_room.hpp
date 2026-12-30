@@ -136,6 +136,32 @@ struct ThinkingAnswerRoomConfig {
   return room_cap;
 }
 
+/// Computes the effective reasoning budget for a chat request, unifying:
+/// - Explicit thinking-off (`requested_thinking_enabled == false`, e.g.
+///   `reasoning_effort: "none"` / `"off"`, `chat_template_kwargs.enable_thinking:
+///   false`, or `thinking.type: "disabled"`) on models whose chat template still
+///   allows opening a thinking block (`!output_is_content`, such as NemoChonk):
+///   forces `reasoning_budget = 0` so any `[THINK]` opener is closed immediately
+///   with `[/THINK]` (0 reasoning tokens), overriding server `--reasoning-budget`.
+/// - Normal requests on `!output_is_content` models: applies answer-room clamping
+///   via `EffectiveReasoningBudget` so bounded `max_tokens` replies never
+///   truncate inside `[THINK]`.
+/// - Native no-think templates (`output_is_content == true`): returns
+///   `std::nullopt` (no reasoning budget sampler needed).
+[[nodiscard]] inline std::optional<std::size_t> ResolveChatReasoningBudget(
+    std::optional<std::size_t> requested_budget, std::size_t max_tokens,
+    std::optional<bool> requested_thinking_enabled, bool output_is_content,
+    const ThinkingAnswerRoomConfig& room_cfg) noexcept {
+  if (output_is_content) {
+    return std::nullopt;
+  }
+  if (requested_thinking_enabled == false) {
+    return std::size_t{0};
+  }
+  return EffectiveReasoningBudget(requested_budget, max_tokens,
+                                  std::optional<bool>(true), room_cfg);
+}
+
 }  // namespace gufo::server
 
 #endif  // GUFO_SERVING_TEXT_THINKING_ANSWER_ROOM_HPP_
