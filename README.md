@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Target: AMD Strix Halo gfx1151](https://img.shields.io/badge/AMD_Strix_Halo-gfx1151_(Radeon_8060S)-ED1C24.svg)](docs/strix-halo-build-and-benchmark-guide.md)
 [![Runtime: ROCm 10.1 HIP + Rust](https://img.shields.io/badge/ROCm_10.1-C%2B%2B20_%2F_HIP_%2B_Rust-444444.svg)](docs/architecture-and-roadmap.md)
-[![Release: v0.7.1](https://img.shields.io/badge/Release-v0.7.1-2ea44f.svg)](https://github.com/strigid-ai/strigid/releases)
+[![Release: v0.7.2](https://img.shields.io/badge/Release-v0.7.2-2ea44f.svg)](https://github.com/strigid-ai/strigid/releases)
 
 Run **Mistral 5 Nano 95B** at **122+ tok/s** (**166.8 tok/s** on code edits) on a 128 GB AMD Strix Halo system with an OpenAI-compatible API, native vision, and optional co-resident image generation.
 
@@ -17,7 +17,7 @@ Run **Mistral 5 Nano 95B** at **122+ tok/s** (**166.8 tok/s** on code edits) on 
 
 - **Fast single-user responses:** Streams code, tool calls, and code edits at **122.8–166.8 tok/s** (**105.7 tok/s** on sustained reasoning; **74.0 tok/s** pure autoregressive with speculation off).
 - **8 concurrent users out of the box:** Serves **8 simultaneous 262k-context sessions** at **221.1 tok/s** greedy and **202.2 tok/s** sampled aggregate HTTP throughput (**246.1 / 222.9 tok/s** sustained decode) with **50.4 GiB** of unified RAM still free after page-pool warmup.
-- **262k context and sub-second agent loops:** Cold prompts prefill at **2,656–2,852 tok/s** out to 100k+ tokens, while a demotion-safe 16 GiB RAM prompt cache keeps 38k-token coding-agent turn TTFT at **0.66 s** (**1.55 s** matched-length turn, **30/30** schema-valid JSON, **80/80** multi-turn tool calls).
+- **262k context and sub-second agent loops:** Cold prompts prefill at **2,656–2,852 tok/s** out to 100k+ tokens, while a demotion-safe 16 GiB RAM prompt cache keeps 38k-token coding-agent turn TTFT at **0.66 s** (**1.55 s** matched-length turn, **30/30** schema-valid JSON, **80/80** multi-turn tool calls), and `reasoning_effort: "none"` enforces **0 reasoning tokens** for fast auxiliary calls (titles, compaction, summaries).
 - **Native vision and co-resident image generation on one port:** RDNA 3.5 WMMA ViT vision handles images in **0.16–1.16 s**, and an optional memory-arbitrated MiniMax-H3-Image sidecar serves `/v1/images/{generations,edits}` without unloading the 95B LLM (**0.30 s** chat resume).
 - **MIT open source:** Clean-room C++20/HIP and Rust engine built on [Gufo](https://github.com/gufo-org/gufo), bundled with streaming GGUF quantization, 10 GPU parity oracles, and reproducible Podman builds.
 
@@ -73,7 +73,7 @@ curl -fsS http://127.0.0.1:8080/v1/chat/completions \
 
 **Production deployment:** Use the hardened systemd Podman Quadlet in [`deploy/strix-halo/strigid.container`](deploy/strix-halo/strigid.container) for Bearer token auth, isolated networking, and optional co-resident MiniMax-H3-Image serving.
 
-![Strigid v0.7.1 — AMD Strix Halo (gfx1151) Inference Engine Infographic](docs/assets/images/strigid-infographic.png)
+![Strigid v0.7.2 — AMD Strix Halo (gfx1151) Inference Engine Infographic](docs/assets/images/strigid-infographic.png)
 
 ---
 
@@ -109,7 +109,7 @@ Evaluated on v0.5.0 in pure trunk-only autoregressive mode (speculation off, ful
 
 | Path | Description |
 |---|---|
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version summary of releases and benchmark milestones (`v0.1.0` through `v0.7.1`) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version summary of releases and benchmark milestones (`v0.1.0` through `v0.7.2`) |
 | [`docs/strix-halo-build-and-benchmark-guide.md`](docs/strix-halo-build-and-benchmark-guide.md) | BIOS/kernel 120 GiB GTT setup, weight download and quantization, `.sngram` builder, and Quadlet setup |
 | [`docs/architecture-and-roadmap.md`](docs/architecture-and-roadmap.md) | Clean-room provenance, HIP megakernel design, wave32 bandwidth tables, memory budget, and roadmap |
 | [`docs/2026-12-28-strigid-v071-gfx1151-benchmark-results.md`](docs/2026-12-28-strigid-v071-gfx1151-benchmark-results.md) | Full v0.7.1 counterbalanced A/B/B/A validation report (3-stage `ScreenHead`, 15-token copies, multi-seed sweeps) |

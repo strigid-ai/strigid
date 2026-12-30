@@ -2,6 +2,11 @@
 
 All notable changes and Strix Halo (`gfx1151`, 128 GB unified LPDDR5X) benchmark milestones for **Strigid** (`Mistral 5 Nano` / `NemoChonk-Nano-95B-A7B`).
 
+## [v0.7.2] — 2026-12-30
+
+- **Strict thinking-off enforcement (`reasoning_effort: "none"` → `reasoning_budget = 0`):** Added `ResolveChatReasoningBudget` in `thinking_answer_room.hpp` and wired both buffered (`InferenceBackend::Impl::Chat`) and streaming (`InferenceBackend::start_chat`) paths so explicit thinking-off controls (`reasoning_effort: "none"` / `"off"`, `chat_template_kwargs.enable_thinking: false`, `thinking.type: "disabled"`) force `reasoning_budget = 0` on models whose chat template still allows opening `[THINK]` (such as NemoChonk), immediately closing `[THINK]` with `[/THINK]` (**0 reasoning tokens**) instead of spending up to the server default `--reasoning-budget`. Eliminates reasoning-token overhead on auxiliary workloads (title generation, context compaction, summaries) while preserving `[MODEL_SETTINGS]` prompt-cache compatibility and full answer-room clamping on normal thinking turns.
+- **Windows MSVC & dedicated-VRAM fixes (from `main`):** Includes PR `#9` (Windows MSVC port + `q8` preset in `strigid-quantize-dense`) and PR `#10` (count dedicated GPU memory in Windows residency decisions).
+
 ## [v0.7.1] — 2026-12-28
 
 - **3-stage column- & mean-scaled `ScreenHead` & interleaved `SignRow` MTP shortlist (`#2652`):** Scales output-head columns by an analytical `output_norm_` / column-RMS fit + 8 massive-activation outlier ratios (`dim 2953`), splits RaBitQ head screening into a 2,048-col 1-bit prefix → 1,024-col 1-bit rest → 2nd-bit pipeline (`130.2 → 32.9` exact candidates/row, `4.0×` tighter vs `v0.7.0` / `16.3×` vs `v0.6.0`; `74.0 tok/s` pure-AR decode, `18.74 ms` 3-row verify, `+4.1%` 8-session `VerifyBatch` to `202.4 tok/s`), and interleaves vocabulary rows across the 128 `2,048`-row sign-head chunks — lifting overall MTP acceptance across `~109,000` counterbalanced A/B/B/A benchmark tokens by **`+1.55 pp`** (`73.52% → 75.07%`), boosting `think-sampled` `+3.8%` (`81.5 → 84.5 tok/s`) and `n=1` sampled sweep `+3.2%` (`96.7 → 99.8 tok/s`), while sustaining `221.1 tok/s` wall (`246.1 tok/s` decode) at `conc=8` greedy and `202.2 tok/s` wall (`222.9 tok/s` decode, `+0.8%` median across 7 matched full-budget seeds) at `conc=8` sampled.
