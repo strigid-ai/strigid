@@ -168,6 +168,40 @@ void TestThinkingAnswerRoom() {
   const auto off_cfg = ThinkingAnswerRoomConfig::ParseSpec("off");
   assert(off_cfg.has_value() && !off_cfg->enabled);
   assert(*EffectiveReasoningBudget(4096, 1500, std::nullopt, *off_cfg) == 4096);
+
+  // `ResolveChatReasoningBudget`: explicit thinking-off (`reasoning_effort:
+  // "none"` / `"off"`, `enable_thinking: false`, `thinking.type: "disabled"`)
+  // on a model whose template still allows `[THINK]` (`output_is_content=false`,
+  // e.g. NemoChonk) MUST force `reasoning_budget = 0`, overriding server default
+  // `--reasoning-budget` regardless of answer-room state.
+  using gufo::server::ResolveChatReasoningBudget;
+  const auto none_nemochonk =
+      ResolveChatReasoningBudget(2048, 12288, false, false, *cfg);
+  assert(none_nemochonk.has_value() && *none_nemochonk == 0);
+  const auto none_nemochonk_no_room =
+      ResolveChatReasoningBudget(2048, 64, false, false, *off_cfg);
+  assert(none_nemochonk_no_room.has_value() && *none_nemochonk_no_room == 0);
+  const auto none_nemochonk_unset_budget =
+      ResolveChatReasoningBudget(std::nullopt, 64, false, false, *cfg);
+  assert(none_nemochonk_unset_budget.has_value() &&
+         *none_nemochonk_unset_budget == 0);
+
+  // Native no-think templates (`output_is_content=true`, e.g. Qwen) need no
+  // reasoning budget sampler at all.
+  assert(!ResolveChatReasoningBudget(2048, 12288, false, true, *cfg).has_value());
+
+  // Normal requests (`enabled=nullopt` or `true`) on NemoChonk preserve
+  // answer-room clamping and explicit server budgets.
+  const auto normal_nemochonk =
+      ResolveChatReasoningBudget(2048, 12288, std::nullopt, false, *cfg);
+  assert(normal_nemochonk.has_value() && *normal_nemochonk == 2048);
+  const auto bounded_nemochonk =
+      ResolveChatReasoningBudget(2048, 600, true, false, *cfg);
+  assert(bounded_nemochonk.has_value() && *bounded_nemochonk == 150);
+  // Explicit `reasoning_budget_tokens: 0` without `reasoning_effort: "none"`:
+  const auto explicit_zero =
+      ResolveChatReasoningBudget(0, 12288, std::nullopt, false, *cfg);
+  assert(explicit_zero.has_value() && *explicit_zero == 0);
 }
 
 void TestSpeculativeLookupAndNgram() {

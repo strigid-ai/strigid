@@ -1359,17 +1359,10 @@ InferenceBackend::Result InferenceBackend::Impl::Chat(
   }
   const auto initial =
       state->scheduler->runner().InitialOutputState(effective_request);
-  // Models like NemoChonk still open [THINK] at "low" effort when
-  // enable_thinking=false (!IsContent(initial)), so answer-room clamping must
-  // still protect bounded max_tokens replies from truncating inside [THINK].
-  const auto effective_thinking = !TextGenerationBackend::IsContent(initial)
-                                      ? std::optional<bool>(true)
-                                      : request.reasoning.enabled;
-  const auto effective_budget = EffectiveReasoningBudget(
-      request.reasoning.budget_tokens, max_tokens, effective_thinking,
-      state->thinking_answer_room);
-  if (effective_budget.has_value() &&
-      !TextGenerationBackend::IsContent(initial))
+  const auto effective_budget = ResolveChatReasoningBudget(
+      request.reasoning.budget_tokens, max_tokens, request.reasoning.enabled,
+      TextGenerationBackend::IsContent(initial), state->thinking_answer_room);
+  if (effective_budget.has_value())
     effective_sampling.reasoning_budget =
         state->scheduler->runner().BuildReasoningBudget(
             *effective_budget, prompt->tokens, initial);
@@ -1464,17 +1457,10 @@ InferenceBackend::start_chat(const ChatRequest& request, std::size_t max_tokens,
 
   const auto initial =
       state->scheduler->runner().InitialOutputState(effective_request);
-  // Models like NemoChonk still open [THINK] at "low" effort when
-  // enable_thinking=false (!IsContent(initial)), so answer-room clamping must
-  // still protect bounded max_tokens replies from truncating inside [THINK].
-  const auto effective_thinking = !TextGenerationBackend::IsContent(initial)
-                                      ? std::optional<bool>(true)
-                                      : request.reasoning.enabled;
-  const auto effective_budget = EffectiveReasoningBudget(
-      request.reasoning.budget_tokens, max_tokens, effective_thinking,
-      state->thinking_answer_room);
-  if (effective_budget.has_value() &&
-      !TextGenerationBackend::IsContent(initial))
+  const auto effective_budget = ResolveChatReasoningBudget(
+      request.reasoning.budget_tokens, max_tokens, request.reasoning.enabled,
+      TextGenerationBackend::IsContent(initial), state->thinking_answer_room);
+  if (effective_budget.has_value())
     effective_sampling.reasoning_budget =
         state->scheduler->runner().BuildReasoningBudget(
             *effective_budget, prompt->tokens, initial);
