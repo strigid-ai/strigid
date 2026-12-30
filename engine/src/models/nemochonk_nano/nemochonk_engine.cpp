@@ -28,6 +28,8 @@
 #include "src/models/nemochonk_nano/hip/nemochonk_prefetch.hpp"
 #include "src/models/nemochonk_nano/hip/nemochonk_prefill.hpp"
 #include "src/models/nemochonk_nano/nemochonk_weights.hpp"
+#include <gufo/ext/platform/pages.hpp>
+#include <gufo/ext/experimental/admission_query.hpp>
 
 namespace gufo::models::nemochonk {
 
@@ -998,7 +1000,27 @@ std::unique_ptr<Engine> Engine::Load(
       const std::uint64_t needed = whole.total() + mtp_bytes +
                                    streaming.other_resident_bytes +
                                    kResidentReserveBytes;
-      const std::uint64_t available = ext::HostAvailableBytes();
+      const std::uint64_t host_available = ext::HostAvailableBytes();
+      std::uint64_t available = host_available;
+      // On a Windows iGPU with a large dedicated-memory carve-out the host
+      // RAM figure is far smaller than the GPU memory the weights live in.
+      // Use the free dedicated memory when it exceeds host RAM, as the
+      // expert-stream cache already does (PrefersDedicatedMemory).
+      if (!platform::DevicePagesUseHostMemory()) {
+        if (const auto dedicated =
+                gufo::hip::QueryDedicatedMemory(host_available)) {
+          std::size_t heap_free = 0;
+          std::size_t heap_total = 0;
+          if (mem::MemGetInfo(&heap_free, &heap_total) == hipSuccess) {
+            available = std::max(
+                available,
+                gufo::hip::DedicatedFreeBytes(heap_free, heap_total,
+                                              *dedicated));
+          } else {
+            (void)hipGetLastError();
+          }
+        }
+      }
       stream = available != 0 && needed > available;
       e->streaming_decision_ = {stream, needed, available};
     }

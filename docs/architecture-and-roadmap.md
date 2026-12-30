@@ -116,6 +116,10 @@ Inspection of [`mistralai__NemoChonk-Nano-95B-A7B-Preview__params.json`](assets/
   - **15-token (`16`-row) zero-MTP copies + `O(1)` `262k` `FindLongRangeCopy` (`#2652` + Strigid):** Verifies `>= 16`-token matches at `15` copied tokens/pass without MTP drafting (and `4..15`-token matches at `7` tokens after 1 MTP confirmation step) across the full `262k` context, lifting counterbalanced A/B/B/A full-file `edit-greedy` `+6.2%` (`157.1 → 166.8 tok/s`, `170.4` max), `hard_mod_math` `+7.4%` (`119.6 → 128.5 tok/s`), and `16k`-context ordinary analysis `+4.5%` (`91.8 → 96.0 tok/s`).
   - **16-WGP decode `side_` CU mask, 20-WGP `idx_side_` prefill preservation & `#2649` cache fix:** Masks `side_` to 16 of 20 WGPs (`0xFFFF`, `concurrent=true`, `50.40 GiB` settled `MemAvailable`), routes prefill's shared-expert/latent overlap onto unmasked 20-WGP `idx_side_` to preserve full 20-WGP prefill (`2,852 / 2,842 / 2,656 tok/s` `8k/32k/100k` prefill, `1.55 s` matched-length `38k` agent warm turn `-2.7%`, `0.66 s` TTFT), and protects queued spaced prompt checkpoints from RAM-eviction demotions.
 
+### 3.11 Windows Dedicated-Memory Residency
+- **Files:** [`nemochonk_engine.cpp`](../engine/src/models/nemochonk_nano/nemochonk_engine.cpp).
+- **Behaviour:** On a Windows iGPU whose firmware reserves most of unified memory as dedicated GPU memory (for example Strix Halo with ~96 GiB dedicated and ~31.6 GiB visible host RAM), the automatic expert-streaming decision in `Engine::Load()` now also counts free dedicated GPU memory (DXGI local budget plus `hipMemGetInfo` / `DedicatedFreeBytes`) when `PrefersDedicatedMemory` holds, instead of comparing the resident model size with host RAM alone. A model that fits dedicated memory stays resident (full decode speed) instead of falling into SSD expert streaming; explicit `--stream-experts` / `--expert-cache-bytes` still force streaming.
+
 ---
 
 ## 4. Development Milestones
