@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Strigid v0.7.2 → v0.8.0 — LoadOnce IQ4_NL/Q8_0, PromptViews Copies, 2-Bit Bounded ScreenHead &amp; 2-Stage MTP Gains</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #F5F4EF;
+    --card: #FFFFFF;
+    --surface: #FAF9F5;
+    --ink: #151514;
+    --ink-2: #4A4945;
+    --muted: #7B7972;
+    --border: #E2DFD7;
+    --border-strong: #CFCBC0;
+    --accent: #C83A22;
+    --accent-soft: #FCEEEB;
+    --accent-border: #F2C6BD;
+    --charcoal: #22252A;
+    --slate: #525B68;
+    --prev-bar: #C8C4B8;
+    --green: #1E6B3B;
+    --green-soft: #E6F4EC;
+    --green-border: #B8DFC6;
+    --blue: #1F5785;
+    --blue-soft: #E7F0F8;
+    --amber: #8A5A00;
+    --amber-soft: #FBF2DC;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1400px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+
+  .poster {
+    width: 1400px;
+    padding: 34px 40px 30px;
+    background-color: var(--paper);
+    background-image: radial-gradient(rgba(21, 21, 20, 0.065) 1px, transparent 1px);
+    background-size: 20px 20px;
+    border: 1px solid var(--border-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .masthead {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px 26px;
+    display: grid;
+    grid-template-columns: 1.44fr 0.96fr;
+    gap: 24px;
+    align-items: center;
+  }
+
+  .brand-left {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+  }
+
+  .emblem {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .eyebrow {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+
+  .title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+
+  h1 {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-size: 40px;
+    font-weight: 400;
+    line-height: 1.0;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .delta-pill {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    background: var(--green-soft);
+    color: var(--green);
+    border: 1px solid var(--green-border);
+    border-radius: 4px;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+
+  .subtitle {
+    font-size: 14px;
+    line-height: 1.42;
+    color: var(--ink-2);
+    max-width: 755px;
+  }
+
+  .subtitle strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .mono {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  .legend-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .leg-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+
+  .leg-key {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+
+  .bar-key-group {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .sw {
+    width: 12px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
+
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--green);
+    border-radius: 8px;
+    padding: 14px 18px 15px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .kpi-card.accent-top {
+    border-top-color: var(--accent);
+  }
+
+  .kpi-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .kpi-label {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .badge {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 4px;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .badge-green  { background: var(--green-soft);  color: var(--green); }
+  .badge-accent { background: var(--accent-soft); color: var(--accent); }
+  .badge-blue   { background: var(--blue-soft);   color: var(--blue); }
+  .badge-amber  { background: var(--amber-soft);  color: var(--amber); }
+
+  .kpi-num {
+    font-family: 'Instrument Serif', Georgia, serif;
+    font-size: 44px;
+    line-height: 0.95;
+    letter-spacing: -0.02em;
+    color: var(--green);
+  }
+
+  .kpi-card.accent-top .kpi-num {
+    color: var(--accent);
+  }
+
+  .kpi-transition {
+    font-family: 'Geist Mono', monospace;
+    font-size: 12.2px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .kpi-transition span {
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .kpi-foot {
+    font-size: 12px;
+    color: var(--ink-2);
+    line-height: 1.35;
+    border-top: 1px solid var(--border);
+    padding-top: 7px;
+  }
+
+  .compare-grid {
+    display: grid;
+    grid-template-columns: 0.96fr 1.16fr;
+    gap: 16px;
+  }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+
+  .panel-head {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 9px;
+  }
+
+  .panel-title {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+
+  .panel-sub {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .prefill-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .pf-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 11px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .pf-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .pf-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .pf-name span {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--muted);
+    margin-left: 4px;
+  }
+
+  .pf-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .pf-bar-line {
+    display: grid;
+    grid-template-columns: 54px 1fr 136px;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .ver-lbl {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .ver-lbl.v80 {
+    color: var(--accent);
+  }
+
+  .track {
+    height: 14px;
+    background: #EFECE4;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .fill-prev { height: 100%; background: var(--prev-bar); border-radius: 3px; }
+  .fill-v80 { height: 100%; background: var(--accent); border-radius: 3px; }
+  .fill-v80-blue { height: 100%; background: var(--blue); border-radius: 3px; }
+  .fill-v80-dark { height: 100%; background: var(--charcoal); border-radius: 3px; }
+
+  .val-lbl {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: right;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+
+  .val-lbl.v80 {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .pf-ttft {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-2);
+    display: flex;
+    justify-content: space-between;
+    border-top: 1px dashed var(--border);
+    padding-top: 5px;
+  }
+
+  .pf-ttft strong {
+    color: var(--green);
+    white-space: nowrap;
+  }
+
+  .decode-table {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .dt-row {
+    display: grid;
+    grid-template-columns: 208px 1fr 146px 70px;
+    align-items: center;
+    gap: 11px;
+    padding: 4px 0;
+    border-bottom: 1px solid #F0EDE5;
+  }
+
+  .dt-row:last-child {
+    border-bottom: none;
+  }
+
+  .dt-name {
+    font-size: 12.3px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .dt-name span {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  .dual-track {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .mini-track {
+    height: 8px;
+    background: #EFECE4;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .dt-nums {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11.3px;
+    color: var(--muted);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .dt-nums strong {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .dt-gain {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--green-soft);
+    color: var(--green);
+    white-space: nowrap;
+  }
+
+  .levers-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
+
+  .lever {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .lever-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .lever-tag {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--ink);
+  }
+
+  .lever-title {
+    font-size: 13.2px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.25;
+  }
+
+  .lever-desc {
+    font-size: 11.8px;
+    line-height: 1.38;
+    color: var(--ink-2);
+  }
+
+  .lever-desc code {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 0 3px;
+    border-radius: 3px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 24px;
+    padding: 2px 4px 0;
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .footer strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<div class="poster" id="poster">
+
+  <!-- MASTHEAD -->
+  <header class="masthead">
+    <div class="brand-left">
+      <div class="emblem" aria-hidden="true">
+        <svg width="44" height="44" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M8 12L18 17L24 13L30 17L40 12V27C40 35.5 33 41 24 43C15 41 8 35.5 8 27V12Z" fill="#FAF9F5" stroke="#151514" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M8 12L19 20M40 12L29 20" stroke="#C83A22" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="17.5" cy="24.5" r="4.2" stroke="#151514" stroke-width="2"/>
+          <circle cx="30.5" cy="24.5" r="4.2" stroke="#151514" stroke-width="2"/>
+          <circle cx="17.5" cy="24.5" r="1.6" fill="#C83A22"/>
+          <circle cx="30.5" cy="24.5" r="1.6" fill="#C83A22"/>
+          <path d="M24 27L21.5 31.5L24 34.5L26.5 31.5L24 27Z" fill="#151514"/>
+          <path d="M15 37.5H33" stroke="#151514" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.5 3"/>
+        </svg>
+      </div>
+      <div>
+        <div class="eyebrow">Same-Checkpoint Counterbalanced A/B/B/A Delta · AMD Strix Halo gfx1151 (128 GB LPDDR5X)</div>
+        <div class="title-row">
+          <h1>Strigid v0.7.2 → v0.8.0</h1>
+          <span class="delta-pill">LoadOnce IQ4_NL · PromptViews · 2-Bit top-p</span>
+        </div>
+        <p class="subtitle">
+          Non-temporal <code>LoadOnce</code> across <code>IQ4_NL</code>/<code>Q8_0</code>/<code>MXFP4</code>, <code>PromptViews</code> numbered/JSON 15-tok copies, 2-bit-bounded <code>top-p/top-k</code> screen, and 2-stage MTP shortlist on identical <strong>Mistral 5 Nano</strong> weights.
+        </p>
+      </div>
+    </div>
+
+    <div class="legend-panel">
+      <div class="leg-row">
+        <span class="leg-key">Comparison Key</span>
+        <span class="bar-key-group">
+          <span><i class="sw" style="background:#C8C4B8;"></i>v0.7.2 IQ4_NL</span>
+          <span><i class="sw" style="background:#C83A22;"></i>v0.8.0 IQ4_NL</span>
+        </span>
+      </div>
+      <div class="leg-row">
+        <span class="leg-key">11 GPU Oracles</span>
+        <span class="mono" style="color:var(--ink);font-weight:600;">0 Diffs (PackDense12 · 2b Bounds · 16-Sess)</span>
+      </div>
+      <div class="leg-row">
+        <span class="leg-key">2 MiB Heap Guard</span>
+        <span class="mono" style="color:var(--green);font-weight:600;">DeviceHeapBytes + side_stream (0 flips)</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 4 HERO GAIN CARDS -->
+  <section class="kpi-grid">
+    <div class="kpi-card accent-top">
+      <div class="kpi-top">
+        <span class="kpi-label">PromptViews 15-Tok Copy</span>
+        <span class="badge badge-accent">243.2 Tok/s Max</span>
+      </div>
+      <div class="kpi-num">+57.2%</div>
+      <div class="kpi-transition"><span>153.6 →</span> 241.4 tok/s <span>(numbered edit)</span></div>
+      <div class="kpi-foot"><strong>+50.6%</strong> JSON <code>write_file</code> (<strong>226.8</strong>) · <strong>+5.1%</strong> plain edit (<strong>240.1</strong>)</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">LoadOnce IQ4_NL Roofline</span>
+        <span class="badge badge-amber">97.0% of 256 GB/s</span>
+      </div>
+      <div class="kpi-num">+11.1%</div>
+      <div class="kpi-transition"><span>223.6 →</span> 248.4 GB/s <span>(gdp_qkvg IQ4_NL)</span></div>
+      <div class="kpi-foot"><strong>+7.8%</strong> tool (<strong>156.6</strong>) · <strong>+7.5%</strong> code (<strong>141.3</strong>) · <strong>+6.4%</strong> think (<strong>112.5</strong>)</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">Sampled &amp; 2-Stage MTP</span>
+        <span class="badge badge-green">1.53 ms/Draft (&minus;13.6%)</span>
+      </div>
+      <div class="kpi-num">+8.5%</div>
+      <div class="kpi-transition"><span>110.9 →</span> 120.3 tok/s <span>(coupled min_p)</span></div>
+      <div class="kpi-foot"><strong>+6.1%</strong> <code>top_k+p</code> (<strong>113.5</strong>) · <strong>+6.2%</strong> pure <code>top_p</code> (<strong>95.9</strong>) · <strong>+1.04 pp</strong> MTP</div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">16-Session DecodeBatch</span>
+        <span class="badge badge-blue">254.7 Dec @ 8 HTTP</span>
+      </div>
+      <div class="kpi-num">+7.5%</div>
+      <div class="kpi-transition"><span>270.9 →</span> 291.1 tok/s <span>(231.7 @ 8-sess)</span></div>
+      <div class="kpi-foot"><strong>229.4 / 207.1</strong> @ 8 HTTP (<strong>+3.2% / +1.7%</strong>) · <strong>50.09 GiB</strong> free RAM</div>
+    </div>
+  </section>
+
+  <!-- MIDDLE COMPARISON PANELS -->
+  <section class="compare-grid">
+    <!-- Left: LoadOnce Bandwidth, 2-Stage MTP & GPU DecodeBatch -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">LoadOnce Roofline, 2-Stage MTP &amp; Multi-Session Batch</span>
+        <span class="panel-sub">32 MiB MALL Cache Bypass, 512+1024 Column-Weighted Draft Shortlist &amp; GPU DecodeBatch</span>
+      </div>
+
+      <div class="prefill-rows">
+        <div class="pf-item">
+          <div class="pf-head">
+            <span class="pf-name">gdp_qkvg IQ4_NL GEMV <span>(18,432 × 3,072 · LoadOnce)</span></span>
+            <span class="badge badge-green">97.0% of 256 GB/s</span>
+          </div>
+          <div class="pf-bars">
+            <div class="pf-bar-line">
+              <span class="ver-lbl">v0.7.2</span>
+              <div class="track"><div class="fill-prev" style="width: 87.3%;"></div></div>
+              <span class="val-lbl">223.6 GB/s (142.5 µs)</span>
+            </div>
+            <div class="pf-bar-line">
+              <span class="ver-lbl v80">v0.8.0</span>
+              <div class="track"><div class="fill-v80" style="width: 97.0%;"></div></div>
+              <span class="val-lbl v80">248.4 GB/s (128.2 µs)</span>
+            </div>
+          </div>
+          <div class="pf-ttft">
+            <span>head Q8_0: 247.0 GB/s (96.5%) · 3-row verify: 18.74 → 17.90 ms</span>
+            <strong>76.9 tok/s AR</strong>
+          </div>
+        </div>
+
+        <div class="pf-item">
+          <div class="pf-head">
+            <span class="pf-name">2-Stage MTP Shortlist <span>(50 → 23 MB/draft · 103k Tok)</span></span>
+            <span class="badge badge-green">&minus;13.6% Draft Time</span>
+          </div>
+          <div class="pf-bars">
+            <div class="pf-bar-line">
+              <span class="ver-lbl">v0.7.2</span>
+              <div class="track"><div class="fill-prev" style="width: 73.6%;"></div></div>
+              <span class="val-lbl">73.64% (1.77 ms/draft)</span>
+            </div>
+            <div class="pf-bar-line">
+              <span class="ver-lbl v80">v0.8.0</span>
+              <div class="track"><div class="fill-v80-blue" style="width: 74.7%;"></div></div>
+              <span class="val-lbl v80">74.68% (1.53 ms/draft)</span>
+            </div>
+          </div>
+          <div class="pf-ttft">
+            <span>2-bit bounded pure top-p AR: 72.9 tok/s (0 wrong of 262k)</span>
+            <strong>+1.04 pp Yield</strong>
+          </div>
+        </div>
+
+        <div class="pf-item">
+          <div class="pf-head">
+            <span class="pf-name">8- &amp; 16-Session Screened GPU DecodeBatch</span>
+            <span class="badge badge-green">+7.4% to +7.5%</span>
+          </div>
+          <div class="pf-bars">
+            <div class="pf-bar-line">
+              <span class="ver-lbl">v0.7.2</span>
+              <div class="track"><div class="fill-prev" style="width: 89.9%;"></div></div>
+              <span class="val-lbl">215.8 / 270.9 tok/s</span>
+            </div>
+            <div class="pf-bar-line">
+              <span class="ver-lbl v80">v0.8.0</span>
+              <div class="track"><div class="fill-v80-dark" style="width: 96.7%;"></div></div>
+              <span class="val-lbl v80">231.7 / 291.1 tok/s</span>
+            </div>
+          </div>
+          <div class="pf-ttft">
+            <span>VerifyBatch: 208.2 @ 8 · Coupled VerifyBatch: 281.6 @ 16</span>
+            <strong>0 Diffs (8 &amp; 16s)</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Counterbalanced A/B/B/A Decode & Concurrency Medians -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Counterbalanced A/B/B/A Decode &amp; Concurrency Medians (v0.7.2 vs v0.8.0)</span>
+        <span class="panel-sub">4–6 Matched Full-Budget Trials/Seeds · Clean-Boot A1→B1→B2→A2 · Scale: 0–245 tok/s</span>
+      </div>
+
+      <div class="decode-table">
+        <div class="dt-row">
+          <div class="dt-name">Numbered Edit <span>(500 tok T=0)</span></div>
+          <div class="dual-track">
+            <div class="mini-track"><div class="fill-prev" style="width: 62.7%;"></div></div>
+            <div class="mini-track"><div class="fill-v80" style="width: 98.5%;"></div></div>
+          </div>
+          <div class="dt-nums">153.57 → <strong>241.35</strong></div>
+          <div class="dt-gain">+57.2%</div>
+        </div>
+
+        <div class="dt-row">
+          <div class="dt-name">JSON write_file <span>(598 tok T=0)</span></div>
+          <div class="dual-track">
+            <div class="mini-track"><div class="fill-prev" style="width: 61.5%;"></div></div>
+            <div class="mini-track"><div class="fill-v80" style="width: 92.6%;"></div></div>
+          </div>
+          <div class="dt-nums">150.65 → <strong>226.81</strong></div>
+          <div class="dt-gain">+50.6%</div>
+        </div>
+
+        <div class="dt-row">
+          <div class="dt-name">8 Streams Greedy <span>(3,200 tok)</span></div>
+          <div class="dual-track">
+            <div class="mini-track"><div class="fill-prev" style="width: 90.8%;"></div></div>
+            <div class="mini-track"><div class="fill-v80-dark" style="width: 93.6%;"></div></div>
+          </div>
+          <div class="dt-nums">222.37 → <strong>229.44</strong></div>
+          <div class="dt-gain">+3.2%</div>
+        </div>
+
+        <div class="dt-row">
+          <div class="dt-name">8 Streams Sampled <span>(6 seeds)</span></div>
+          <div class="dual-track">
+            <div class="mini-track"><div class="fill-prev" style="width: 83.2%;"></div></div>
+            <div class="mini-track"><div class="fill-v80-blue" style="width: 84.5%;"></div></div>
+          </div>
+          <div class="dt-nums">203.73 → <strong>207.10</strong></div>
+          <div class="dt-gain">+1.7%</div>
+        </div>
+
+        <div class="dt-row">
+          <div class="dt-name">Tool Call Greedy <span>(255 tok T=0)</span></div>
+          <div class="dual-track">
+            <div class="mini-track"><div class="fill-prev" style="width: 59.3%;"></div></div>
+            <div class="mini-track"><div class="fill-v80-dark" style="width: 63.9%;"></div></div>
+          </div>
+          <div class="dt-nums">145.22 → <strong>156.58</strong></div>
+          <div class="dt-gain">+7.8%</div>
+        </div>
+
+        <div class="dt-row">
+          <div class="dt-name">Code Gen Greedy <span>(700 tok T=0)</span></div>
+          <div class="dual-track">
+            <div class="mini-track"><div class="fill-prev" style="width: 53.6%;"></div></div>
+            <div class="mini-track"><div class="fill-v80-dark" style="width: 57.7%;"></div></div>
+          </div>
+          <div class="dt-nums">131.44 → <strong>141.30</strong></div>
+          <div class="dt-gain">+7.5%</div>
+        </div>
+
+        <div class="dt-row">
+          <div class="dt-name">Coupled min_p <span>(700 tok T=0.8)</span></div>
+          <div class="dual-track">
+            <div class="mini-track"><div class="fill-prev" style="width: 45.2%;"></div></div>
+            <div class="mini-track"><div class="fill-v80-blue" style="width: 49.1%;"></div></div>
+          </div>
+          <div class="dt-nums">110.86 → <strong>120.30</strong></div>
+          <div class="dt-gain">+8.5%</div>
+        </div>
+
+        <div class="dt-row">
+          <div class="dt-name">Pure top_p=0.95 <span>(700 tok, k=0)</span></div>
+          <div class="dual-track">
+            <div class="mini-track"><div class="fill-prev" style="width: 36.9%;"></div></div>
+            <div class="mini-track"><div class="fill-v80-blue" style="width: 39.1%;"></div></div>
+          </div>
+          <div class="dt-nums">90.31 → <strong>95.86</strong></div>
+          <div class="dt-gain">+6.2%</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 OPTIMISATION LEVERS -->
+  <section class="levers-grid">
+    <div class="lever">
+      <div class="lever-head">
+        <span class="lever-tag">LEVER 01</span>
+        <span class="badge badge-amber">248.4 GB/s</span>
+      </div>
+      <div class="lever-title">Non-Temporal LoadOnce + PackDense12</div>
+      <p class="lever-desc">
+        Streams single-use <code>IQ4_NL</code>/<code>Q8_0</code>/<code>MXFP4</code> decode weights past the 32 MiB MALL and packs BF16 routers to 12 bits (<code>97.0%</code> roofline, <code>+7.5%</code> code/batch).
+      </p>
+    </div>
+
+    <div class="lever">
+      <div class="lever-head">
+        <span class="lever-tag">LEVER 02</span>
+        <span class="badge badge-accent">PromptViews</span>
+      </div>
+      <div class="lever-title">Numbered &amp; JSON-Escaped 15-Tok Copies</div>
+      <p class="lever-desc">
+        Strips <code>123→</code>/<code>cat -n</code> line numbers and builds JSON-escaped views async during prefill (<code>+57.2%</code> numbered &amp; <code>+50.6%</code> <code>write_file</code> tool edits).
+      </p>
+    </div>
+
+    <div class="lever">
+      <div class="lever-head">
+        <span class="lever-tag">LEVER 03</span>
+        <span class="badge badge-blue">2-Bit Bounds</span>
+      </div>
+      <div class="lever-title">top-p / top-k ScreenHead + 2-Stage MTP</div>
+      <p class="lever-desc">
+        Screens <code>top-k</code> &amp; pure <code>top-p</code> (2-bit upper bounds), prunes 81% of MTP draft rows after 512 cols (<code>1.53 ms</code>), and sharpens coupled gaps <code>1.5×</code> (<code>+8.5%</code>).
+      </p>
+    </div>
+
+    <div class="lever">
+      <div class="lever-head">
+        <span class="lever-tag">LEVER 04</span>
+        <span class="badge badge-green">2 MiB Blocks</span>
+      </div>
+      <div class="lever-title">DeviceHeapBytes KFD Queue-Hang Guard</div>
+      <p class="lever-desc">
+        Rounds <code>AllocateDevice</code> managed fallbacks to whole <code>2 MiB</code> blocks so freeing scratch never splits a shared huge page and stalls a <code>gfx1151</code> queue.
+      </p>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <span><strong>github.com/strigid-ai/strigid</strong> · Tag <code>v0.8.0</code> (A/B/B/A Validated) · Settled Free RAM: <strong>50.09 GiB</strong> (8 × 262k slots)</span>
+    <span>30/30 JSON · 80/80 Tools (<strong>0.44 s</strong>) · 8-Stream Decode: <strong>254.7</strong> T=0 / <strong>228.7</strong> T=1 tok/s</span>
+  </footer>
+
+</div>
+</body>
+</html>

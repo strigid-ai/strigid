@@ -204,15 +204,16 @@ std::vector<sampling::TokenId> NemoChonkTargetExecutor::RowPredictions(
   return {ids.begin(), ids.end()};
 }
 
-std::optional<float> NemoChonkTargetExecutor::VerifyScreen() const {
+std::optional<HeadScreen> NemoChonkTargetExecutor::VerifyScreen() const {
   // Greedy verification reads only each row's argmax, sampled rows only
   // the tokens their filters can keep, coupled rows only those within the
   // min-p threshold: a screened head.
   if (guided_)
-    return guided_->screen;
+    return HeadScreen(guided_->screen);
   if (coupled_)
-    return coupled_->screen;
-  return sampled_ ? sampled_screen_ : std::optional<float>(0.0F);
+    return coupled_->screen ? std::optional<HeadScreen>(*coupled_->screen)
+                            : std::nullopt;
+  return sampled_ ? sampled_screen_ : std::optional<HeadScreen>(0.0F);
 }
 
 sampling::TokenId NemoChonkTargetExecutor::ForwardToken(
@@ -247,6 +248,7 @@ std::span<const float> NemoChonkTargetExecutor::CopyLastLogits() {
 
 std::span<const float> NemoChonkTargetExecutor::CopyVerificationLogits(
     std::size_t row) {
+  WholeRows();
   return HostRow(shared_->verify_logits() +
                  (static_cast<std::size_t>(last_row0_) + row) * kVocabRow);
 }
@@ -265,9 +267,9 @@ void NemoChonkTargetExecutor::ListRows(
       continue;
     vocab = static_cast<std::uint32_t>(x->VocabularySize());
     for (int r = 0; r < x->pending_->rows; ++r)
-      rules.push_back({.row = static_cast<std::uint32_t>(x->pending_->row0 + r),
-                       .window = x->filtered_->window,
-                       .inv_t = x->filtered_->inv_t});
+      rules.push_back(
+          x->filtered_->Rule(static_cast<std::uint32_t>(x->pending_->row0 + r),
+                             x->pending_->bounded));
   }
   if (rules.empty())
     return;
@@ -276,15 +278,31 @@ void NemoChonkTargetExecutor::ListRows(
   for (auto* x : executors)
     if (lists(*x))
       for (int r = 0; r < x->pending_->rows; ++r)
-        x->listed_.push_back(MakeListedRow(*near++));
+        x->listed_.push_back(
+            MakeListedRow(*near++, x->filtered_->Bounds(x->pending_->bounded)));
+}
+
+void NemoChonkTargetExecutor::WholeRows() {
+  if (!pending_ || !pending_->screened)
+    return;
+  shared_->engine().FullVerifyLogits(session(), shared_->verify_logits(),
+                                     pending_->row0, pending_->rows);
+  pending_->bounded = pending_->screened = false;
+  NemoChonkTargetExecutor* const self = this;
+  ListRows(*shared_, {&self, 1});
 }
 
 std::optional<sampling::SamplingDistribution>
 NemoChonkTargetExecutor::ListedDistribution(
-    std::size_t row, const sampling::SamplerState& sampler) const {
+    std::size_t row, const sampling::SamplerState& sampler) {
   if (row >= listed_.size())
     return std::nullopt;
-  return FilteredDistribution(sampler.config(), *filtered_, listed_[row]);
+  auto out = FilteredDistribution(sampler.config(), *filtered_, listed_[row]);
+  if (!out && pending_ && pending_->screened) {
+    WholeRows();
+    out = FilteredDistribution(sampler.config(), *filtered_, listed_[row]);
+  }
+  return out;
 }
 
 sampling::TokenId NemoChonkTargetExecutor::SampleVerificationLogits(
@@ -333,13 +351,14 @@ NemoChonkTargetExecutor::ForwardVerificationChunk(
   std::vector<std::int32_t> ids(candidate_tokens.begin(),
                                 candidate_tokens.end());
   auto& e = shared_->engine();
-  const std::optional<float> screen = VerifyScreen();
+  const auto screen = e.UsableScreen(VerifyScreen(), static_cast<int>(rows));
   e.Verify(session(), ids, shared_->verify_logits(), screen);
   pending_ = Pending{.pos0 = start_pos,
                      .rows = static_cast<int>(rows),
                      .row0 = 0,
                      .keep = 0,
-                     .screened = screen.has_value()};
+                     .screened = screen.has_value(),
+                     .bounded = screen && screen->bounds};
   shared_->pending_.push_back(this);
   last_row0_ = 0;
   NemoChonkTargetExecutor* const self = this;
@@ -387,13 +406,12 @@ NemoChonkTargetExecutor::ForwardVerificationBatch(
   }
   for (const auto& v : ids)
     spans.emplace_back(v);
-  // One margin for the pass: the widest of its sessions' (every session's
+  // One screen for the pass: the widest of its sessions' (every session's
   // rows stay exact for its own).
-  std::optional<float> screen = 0.0F;
-  for (std::size_t i = 0; i < items.size() && screen; ++i) {
-    const auto m = executors[i]->VerifyScreen();
-    screen = m ? std::optional<float>(std::min(*screen, *m)) : std::nullopt;
-  }
+  std::optional<HeadScreen> screen = 0.0F;
+  for (std::size_t i = 0; i < items.size() && screen; ++i)
+    screen = WiderScreen(screen, executors[i]->VerifyScreen());
+  screen = shared_->engine().UsableScreen(screen, static_cast<int>(rows));
   shared_->engine().VerifyBatch(sessions, spans, shared_->verify_logits(),
                                 screen);
   // Every session's picks in one launch of each kind (guided ones choose on
@@ -433,7 +451,8 @@ NemoChonkTargetExecutor::ForwardVerificationBatch(
                           .rows = n,
                           .row0 = row0,
                           .keep = 0,
-                          .screened = screen.has_value()};
+                          .screened = screen.has_value(),
+                          .bounded = screen && screen->bounds};
     x->last_row0_ = row0;
     shared_->pending_.push_back(x);
     row0 += n;
@@ -505,9 +524,35 @@ std::string_view NemoChonkTargetExecutor::DecodeToken(
 
 namespace {
 
-/// The shortest context match that drafts in ProposeBatch: up to
+/// Minimum suffix length for Begin and ProposeBatch context lookup: up to
 /// Engine::kDraftDepth tokens, and Engine::kLookupDepth from kCopySure on.
 constexpr std::size_t kLookupLeast = 8;
+
+/// `copy`, or the prompt view's copy (PromptViews) of the same suffix: the
+/// longer match is the likelier source. At equal length a plain view's,
+/// since the prompt's own numbered text matches up to a line's end and goes
+/// on with a number the reply leaves out; a JSON view's only when the reply
+/// writes JSON (`json`), since inside a line it is the context's own text. A
+/// copy at FindCopy's longest match copies the same text, and the context's
+/// is the later one. `wait`: for views still being built, since a request
+/// whose draws depend on its drafts must not depend on their timing.
+ContextCopy WithViewCopy(ContextCopy copy, const NemoChonkSlot& slot,
+                         std::span<const std::int32_t> history,
+                         std::int32_t current, std::size_t least,
+                         std::size_t depth, bool json, bool wait = false) {
+  if (copy.match >= kCopyLongest)
+    return copy;
+  const auto views = slot.prompt_views();
+  if (views && wait)
+    views->Wait();
+  if (!views || !views->ready())
+    return copy;
+  auto view = views->Find(history, {&current, 1}, least, depth, json);
+  if (view.match == 0 || view.match < copy.match ||
+      (view.match == copy.match && view.json && !json))
+    return copy;
+  return {.match = view.match, .tokens = std::move(view.tokens)};
+}
 
 }  // namespace
 
@@ -523,14 +568,16 @@ NemoChonkTargetExecutor::TryVerifyGreedyTree(sampling::TokenId current_token,
     return std::nullopt;
   // The session's known context and the current token: exact 16k window scan
   // (`FindCopy`), upgraded across the full 262k context by `O(1)` 3-gram hash
-  // lookup (`StrigidSessionLookup::FindLongRangeCopy`) when `pos0 > 16384`.
+  // lookup (`StrigidSessionLookup::FindLongRangeCopy`) when `pos0 > 16384`,
+  // and by line-numbered / JSON prompt views (`WithViewCopy`).
   ContextCopy copy;
   if (const auto hist = s.history(); hist.size() == pos0) {
     const std::size_t least = guide != nullptr ? kGuidedCopyLeast : kCopyLeast;
     const auto cur = static_cast<std::int32_t>(current_token);
-    copy = FindCopy(hist, cur, least, Engine::kCopyDepth);
+    copy = FindCopy(hist, cur, least, Engine::kCopyDepth,
+                    lookup_ ? std::size_t{16384} : kCopyWindow);
     if (lookup_) {
-      if (hist.size() > 16384 && copy.match < 32) {
+      if (hist.size() > 16384 && copy.match < kCopyLongest) {
         auto lr = lookup_->FindLongRangeCopy(
             hist, cur, std::max(least, copy.match + 1), Engine::kCopyDepth);
         if (lr.match > copy.match) {
@@ -540,10 +587,12 @@ NemoChonkTargetExecutor::TryVerifyGreedyTree(sampling::TokenId current_token,
       } else {
         lookup_->Observe(hist);
       }
-      if (copy.match == 0 && guide == nullptr && !coupled_ &&
-          lookup_->HasNgramIdiom(hist, cur, Engine::kDraftDepth))
-        return std::nullopt;
     }
+    copy = WithViewCopy(std::move(copy), *slot_, hist, cur, least,
+                        Engine::kCopyDepth, guide != nullptr);
+    if (lookup_ && copy.match == 0 && guide == nullptr && !coupled_ &&
+        lookup_->HasNgramIdiom(hist, cur, Engine::kDraftDepth))
+      return std::nullopt;
   }
   const auto max_rows = static_cast<int>(
       std::min<std::size_t>({static_cast<std::size_t>(Engine::kMaxCopyRows),
@@ -644,16 +693,31 @@ int NemoChonkMtpDraftBackend::Begin(
       hit.assign(forced.begin(), forced.end());
   }
   if (hit.empty() && hist.size() == current_pos) {
+    const auto current = static_cast<std::int32_t>(prompt_tokens.back());
+    const auto depth = at_most(Engine::kLookupDepth);
     if (lookup_) {
       const auto drafted = lookup_->Draft(
-          hist, static_cast<std::int32_t>(prompt_tokens.back()),
-          at_most(Engine::kDraftDepth), at_most(Engine::kLookupDepth), sampled,
+          hist, current, at_most(Engine::kDraftDepth), depth, sampled,
           /*cpu_only=*/shared_->batch_sessions() >= 3);
       hit.assign(drafted.begin(), drafted.end());
+      if (hit.size() < depth) {
+        const auto view_copy = WithViewCopy(
+            {}, *slot_, hist, current, kLookupLeast, depth, guide_.has_value(),
+            sampled);
+        if (view_copy.match >= kLookupLeast) {
+          std::vector<sampling::TokenId> vhit(view_copy.tokens.begin(),
+                                              view_copy.tokens.end());
+          if (view_copy.match < kCopySure)
+            vhit.resize(std::min(vhit.size(), at_most(Engine::kDraftDepth)));
+          if (vhit.size() > hit.size())
+            hit = std::move(vhit);
+        }
+      }
     } else {
       const auto copy =
-          FindCopy(hist, static_cast<std::int32_t>(prompt_tokens.back()),
-                   kLookupLeast, at_most(Engine::kLookupDepth));
+          WithViewCopy(FindCopy(hist, current, kLookupLeast, depth), *slot_,
+                       hist, current, kLookupLeast, depth, guide_.has_value(),
+                       sampled);
       hit.assign(copy.tokens.begin(), copy.tokens.end());
       if (copy.match < kCopySure)
         hit.resize(std::min(hit.size(), at_most(Engine::kDraftDepth)));

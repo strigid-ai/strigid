@@ -499,6 +499,7 @@ add_library(gufo_core STATIC
   src/runtime/lora/steering.cpp
   src/runtime/lora/adapter.cpp
   src/runtime/sampling/sampling.cpp
+  src/runtime/speculative/prompt_views.cpp
   src/runtime/hip/hipblaslt_plan_database.cpp
   src/runtime/quant/ggml_dequant.cpp
   src/runtime/quant/ggml_gemm.cpp
@@ -1291,6 +1292,11 @@ endfunction()
   target_link_libraries(arch_product_test PRIVATE gufo_core)
   add_test(NAME arch_product_test COMMAND arch_product_test)
   set_tests_properties(arch_product_test PROPERTIES LABELS "cpu;hip;core")
+
+  add_executable(prompt_views_test tests/runtime/speculative/prompt_views_test.cpp)
+  target_link_libraries(prompt_views_test PRIVATE gufo_core)
+  add_test(NAME prompt_views_test COMMAND prompt_views_test)
+  set_tests_properties(prompt_views_test PROPERTIES LABELS "cpu;speculative")
 
   add_executable(sampling_test tests/runtime/sampling/sampling_test.cpp)
   target_link_libraries(sampling_test PRIVATE gufo_core)

@@ -1,6 +1,6 @@
 # Strix Halo Staging, Container Build & Benchmark Guide (`gfx1151`)
 
-Date: 2026-12-29  
+Date: 2026-12-31  
 Target hardware: AMD Strix Halo (Ryzen AI Max+ 395 / Radeon 8060S `gfx1151`, 40 CUs, 128 GB unified LPDDR5X, Linux x86_64 with `/dev/kfd` and `/dev/dri`)
 
 ---
@@ -38,9 +38,9 @@ sudo mkdir -p /models/nemochonk-nano-95b-a7b
 sudo chown "$USER" /models/nemochonk-nano-95b-a7b
 ```
 
-### 2.1 Option A (Recommended — `v0.7.1` / `v0.7.0` `MXFP4-IQ4NL-Aggressive-MTP` or `v0.4.0` `MXFP4-Q8_0-MTP`)
+### 2.1 Option A (Recommended — `v0.8.0` `MXFP4-IQ4NL-Aggressive-MTP` or `MXFP4-Q8_0-MTP`)
 
-Strigid `v0.7.1`'s recommended production configuration (`128.5–144.0 tok/s` deterministic probes (`156.0` max), `134.6–166.8 tok/s` code-edit (`170.4` max), `130.3 tok/s` `toolcall-greedy`, `122.8 tok/s` `code-greedy`, `186.9 tok/s` 4-stream / `221.1 tok/s` 8-stream concurrency (`246.1 tok/s` sustained decode; `214.4 tok/s` wall / `238.4 tok/s` sustained decode and `270.3 tok/s` 16-session GPU `DecodeBatch` on `v0.7.0`, `270.9 tok/s` on `v0.7.1`), `2,842–2,852 tok/s` `8k–32k` prefill, `75.07%` MTP acceptance) uses **native `MXFP4` 512-expert weights + surgical `IQ4_NL` GDP/shared/dense/output + `Q8_0` global-MQA/routers/latents/DSA/LM-head** (`53.90 GB` / `50.20 GiB`), converted directly from [`Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF`](https://huggingface.co/Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF) (derived from [`mistralai/NemoChonk-Nano-95B-A7B-Preview`](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)) using the bundled `/usr/local/bin/strigid-quantize-dense` tool — no external `llama.cpp` clone required:
+Strigid `v0.8.0`'s recommended production configuration (`133.3–185.9 tok/s` deterministic probes (`194.2` max), `226.8–241.4 tok/s` code-edit (`243.7` max), `156.6 tok/s` `toolcall-greedy`, `141.3 tok/s` `code-greedy`, `194.6 tok/s` 4-stream / `229.4 tok/s` 8-stream concurrency (`254.7 tok/s` sustained decode; `231.7 / 291.1 tok/s` 8-/16-session GPU `DecodeBatch`), `2,831–2,835 tok/s` `8k–32k` prefill, `74.68%` MTP acceptance) uses **native `MXFP4` 512-expert weights + surgical `IQ4_NL` GDP/shared/dense/output + `Q8_0` global-MQA/routers/latents/DSA/LM-head** (`53.90 GB` / `50.20 GiB`), converted directly from [`Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF`](https://huggingface.co/Nu0p/NemoChonk-Nano-95B-A7B-Preview-GGUF) (derived from [`mistralai/NemoChonk-Nano-95B-A7B-Preview`](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview)) using the bundled `/usr/local/bin/strigid-quantize-dense` tool — no external `llama.cpp` clone required:
 
 1. **Download the native `MXFP4 + BF16 + MTP` master GGUF and 30-layer `BF16` ViT `mmproj`:**
    ```bash
@@ -132,8 +132,8 @@ sudo podman tag localhost/strigid:dev localhost/strigid:active
 ```
 
 The multi-stage [`Containerfile`](../deploy/strix-halo/Containerfile):
-1. Compiles `strigid` (`v0.7.1`) for `AMDGPU_TARGETS=gfx1151` (`RelWithDebInfo`) and runs 7 CPU/host verification gates (`strigid_core_tests`, `cache_retention_test`, `cache_streaming_test`, `json_schema_test`, `nemochonk_nano_probe_test`, `nemochonk_nano_text_test`, `nemochonk_nano_coupled_test`) during the build.
-2. Builds `/usr/local/bin/strigid-quantize-dense` (`BF16 -> IQ4_NL/Q8_0` streaming converter), `/usr/local/bin/strigid-ngram-build`, `/usr/local/bin/strigid-tokenize`, `/usr/local/bin/strigid-gemv-bench`, `/usr/local/bin/strigid-prefill-bench`, `/usr/local/bin/strigid-ppl-eval`, and the bit-exactness GPU oracles (`strigid-spec-check`, `strigid-batch-check`, `strigid-rollback-check`, `strigid-vision-check`, `strigid-activations-test`, `strigid-recurrence-test`, `strigid-indexer-test`, `strigid-stream-kernels-test`, `strigid-vision-kernels-test`).
+1. Compiles `strigid` (`v0.8.0`) for `AMDGPU_TARGETS=gfx1151` (`RelWithDebInfo`) and runs 8 CPU/host verification gates (`strigid_core_tests`, `cache_retention_test`, `cache_streaming_test`, `json_schema_test`, `prompt_views_test`, `nemochonk_nano_probe_test`, `nemochonk_nano_text_test`, `nemochonk_nano_coupled_test`) during the build.
+2. Builds `/usr/local/bin/strigid-quantize-dense` (`BF16 -> IQ4_NL/Q8_0` streaming converter), `/usr/local/bin/strigid-ngram-build`, `/usr/local/bin/strigid-tokenize`, `/usr/local/bin/strigid-gemv-bench`, `/usr/local/bin/strigid-prefill-bench`, `/usr/local/bin/strigid-ppl-eval`, and the bit-exactness GPU oracles (`strigid-spec-check`, `strigid-batch-check`, `strigid-rollback-check`, `strigid-vision-check`, `strigid-dense-test`, `strigid-coupled-test`, `strigid-activations-test`, `strigid-recurrence-test`, `strigid-indexer-test`, `strigid-stream-kernels-test`, `strigid-vision-kernels-test`).
 3. Stages the runtime closure into `ghcr.io/gufo-org/toolboxes/gufo-runtime:0.43.0` with `ENTRYPOINT ["/usr/local/bin/strigid"]`.
 
 ### 3.1 Optional: Building a Custom `.sngram` Continuation Table

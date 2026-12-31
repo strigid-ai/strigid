@@ -6,6 +6,7 @@
 #include <hip/hip_fp16.h>
 #include <hip/hip_runtime.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -120,6 +121,23 @@ struct PrefillCancelled : std::runtime_error {
   PrefillCancelled() : std::runtime_error("generation cancelled") {}
 };
 
+/// What a screened head computes of a row (hipk::ScreenHead).
+struct HeadScreen {
+  /// The logits that can come within it (0 or below) of the row's maximum.
+  float margin{0.0f};
+  /// The others are upper bounds, else -inf.
+  bool bounds{false};
+
+  HeadScreen(float m, bool b = false) : margin(m), bounds(b) {}  // NOLINT
+};
+/// The screen that serves the readers of both (none: whole rows).
+[[nodiscard]] inline std::optional<HeadScreen> WiderScreen(
+    const std::optional<HeadScreen>& a, const std::optional<HeadScreen>& b) {
+  if (!a || !b)
+    return std::nullopt;
+  return HeadScreen(std::min(a->margin, b->margin), a->bounds || b->bounds);
+}
+
 class Session {
 public:
   ~Session();
@@ -135,6 +153,8 @@ public:
   /// The margin of screened logits: every row within it of the row's
   /// maximum holds its value (0: the rows that can be the maximum).
   [[nodiscard]] float logits_margin() const { return logits_margin_; }
+  /// The other values of screened logits are upper bounds, not -inf.
+  [[nodiscard]] bool logits_bounded() const { return logits_bounded_; }
 
   struct Mqa {
     __half* k{};
@@ -238,6 +258,7 @@ private:
   float* logits_{};
   bool logits_screened_{false};
   float logits_margin_{0.0f};
+  bool logits_bounded_{false};
 };
 
 /// How the trunk's routed experts are held.
@@ -418,7 +439,8 @@ public:
   /// With `screen` (and no `logits_out`), the session's logits are screened
   /// with that margin (Session::logits_margin()).
   void Decode(Session& s, std::span<const std::int32_t> tokens,
-              float* logits_out, std::optional<float> screen = std::nullopt);
+              float* logits_out,
+              std::optional<HeadScreen> screen = std::nullopt);
   /// Most sessions one DecodeBatch runs.
   static constexpr int kMaxDecodeBatch = 16;
   /// One token for each of `sessions` (distinct, at most kMaxDecodeBatch) in
@@ -429,7 +451,7 @@ public:
   /// With `screen`, every session's logits are screened with that margin.
   void DecodeBatch(std::span<Session* const> sessions,
                    std::span<const std::int32_t> tokens,
-                   std::optional<float> screen = std::nullopt);
+                   std::optional<HeadScreen> screen = std::nullopt);
   /// Most sessions one VerifyBatch runs, and most rows of any batch: rows
   /// that the sessions' tokens leave free verify drafts.
   static constexpr int kMaxVerifyBatch = 16;
@@ -441,7 +463,7 @@ public:
   /// session must follow, in any order, before any other pass.
   void VerifyBatch(std::span<Session* const> sessions,
                    std::span<const std::span<const std::int32_t>> tokens,
-                   float* logits_out, std::optional<float> screen = {});
+                   float* logits_out, std::optional<HeadScreen> screen = {});
   /// Drops the verifications not yet accepted (their sessions are then
   /// invalid).
   void AbandonVerify() noexcept;
@@ -466,7 +488,7 @@ public:
   ///   1: branch at 0  [a, d0, d1, d0_alt], parents [-1, 0, 1, 0]
   ///   2: branch at 1  [a, d0, d1, d1_alt], parents [-1, 0, 1, 1]
   void Verify(Session& s, std::span<const std::int32_t> tokens,
-              float* logits_out, std::optional<float> screen = {},
+              float* logits_out, std::optional<HeadScreen> screen = {},
               int tree_mode = 0);
   /// Makes `row` (logits of the session's frontier, as Verify left them) the
   /// session's logits; `screened` as Verify's `screen`.
@@ -481,6 +503,16 @@ public:
   /// Recomputes a screened session's logits with the full head (from
   /// h_last); no-op otherwise.
   void FullLogits(Session& s);
+  /// The screen a pass of `rows` head rows takes for `screen`: none (whole
+  /// rows) without a screened head, or for more rows than it bounds.
+  [[nodiscard]] std::optional<HeadScreen> UsableScreen(
+      std::optional<HeadScreen> screen, int rows) const;
+  /// The whole logits of rows [row0, row0 + rows) of the last verification
+  /// (before anything else runs), to the same place in its `logits_out`.
+  void FullVerifyLogits(const Session& s, float* logits_out, int row0,
+                        int rows);
+  /// Waits for everything queued on stream_.
+  void Synchronize(const char* what);
   /// Keeps the first `keep` (1..rows) rows of the last Verify: the session
   /// stands after them, as if Decode had run just those tokens.
   void Accept(Session& s, int keep);
@@ -632,7 +664,7 @@ private:
   /// Mm of an HC read that holds F16 values when `x_f16` (prompt passes).
   /// Logits of `rows` rows of x (kEmbd floats each) into `logits`.
   void Head(Scratch& sc, const float* x, float* logits, int rows,
-            std::optional<float> screen = {});
+            std::optional<HeadScreen> screen = {});
   void MmRead(Scratch& sc, const hipk::Q8Matrix& w, const float* x, bool x_f16,
               int ldx, float* y, int ldy, int rows, hipk::Epilogue ep);
   /// Attention mixer of an MQA block on `xa` into sc.upd. Runs held experts
@@ -654,6 +686,9 @@ private:
   /// follows `b`'s GDP mixer once its projection is.
   void PrefetchInput(const DeviceBlock& b, int rows);
   void PrefetchAfterGdp(const DeviceBlock& b);
+  /// After the last launch of a decode pass or a draft: what a next draft and
+  /// a next pass read first, while the host picks the token.
+  void PrefetchNext(bool drafting);
   [[nodiscard]] const hipk::Q8Matrix* NextInput(const DeviceBlock& b) const;
   /// Routed + shared experts into sc.upd (shared on `xf`, F16 values when
   /// `xf_f16`; routed on `xs`).
@@ -754,6 +789,7 @@ private:
   std::uint32_t* sign_bits_{};
   float* sign_scale_{};
   std::int32_t* sign_dims_{};
+  float* sign_spread_{};
   hipk::SignMatrix sign_head_{};
   /// Q4 screen of the output head (greedy verification; with a drafter).
   hipk::ScreenMatrix screen_head_{};
