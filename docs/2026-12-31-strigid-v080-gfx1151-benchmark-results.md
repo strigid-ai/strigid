@@ -133,6 +133,13 @@ In `v0.7.2+`, forcing `enable_thinking: false` (`reasoning_budget = 0`) occasion
 
 ---
 
-## 6. Committed Validation Artifacts
+## 6. Build Provenance & Committed Validation Artifacts
+
+### Cryptographic Verification of `v0.8.0-rc1` / `v0.8.0` (`ad1abd5505fe`) Against Tagged `v0.8.0` (`cc531955` / `823fe7dc`)
+
+Because the 11 GPU parity oracles and counterbalanced A/B/B/A sweeps (`~81 min`, `00:59–02:20 UTC`) were run on `localhost/strigid:v0.8.0-rc1` (`ad1abd5505fe`, built `2026-12-31T00:59:12Z`) before committing the code alongside the resulting benchmark logs and infographics (`823fe7dc` at `02:30 UTC`, merged at `cc531955`), image `ad1abd5505fe` and its cached Podman builder layer (`eb992525769b`) were verified directly against `git archive v0.8.0` (`cc531955`) on `ai`:
+
+- **Content-addressed Nix derivation output (`outPath`):** `readlink -f /usr/local/bin/strigid` inside `ad1abd5505fe` resolves to `/nix/store/8zrvjw44mqq9aaw1p2h8c9ib1vyb77kx-gufo-strigid-0.8.0/bin/gufo`, matching `nix --accept-flake-config eval --raw 'path:./engine#strigid.outPath'` evaluated on a clean `git archive` of `v0.8.0` (`cc531955`).
+- **Build-context SHA-256 verification:** `0` content differences across all `3,296` `.containerignore`-filtered files in `engine/` (`ONLY_IN_BUILDER: 0`), and exact Nix NAR SHA-256 matches on `tools/` (`sha256-BEfYgPen3mPQyIXQjICwx5eMJ+iKflhvL7k/VJPO3W8=`) and `tests/` (`sha256-ZP4lYTc0H7YrLCSco7r6VlBXpWhRyycm7H7U1Cni9Is=`).
 
 All raw per-request `.jsonl` traces, per-phase JSON summaries, Prometheus `/metrics` start/end snapshots, clean-boot thermal/memory logs, parity outputs, and harness scripts are archived under [`docs/assets/generated/v080_validation/`](assets/generated/v080_validation/).

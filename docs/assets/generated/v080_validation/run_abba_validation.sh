@@ -81,6 +81,8 @@ echo "=== [0] Recording host, image, and model weight provenance ==="
   uname -a
   sudo podman inspect "$IMG_V072" --format "v0.7.2_image={{.Id}} digest={{.Digest}} created={{.Created}}"
   sudo podman inspect "$IMG_V080" --format "v0.8.0_image={{.Id}} digest={{.Digest}} created={{.Created}}"
+  printf "v0.7.2_nix_store_path=" && sudo podman run --rm --entrypoint /bin/sh "$IMG_V072" -c "readlink -f /usr/local/bin/strigid"
+  printf "v0.8.0_nix_store_path=" && sudo podman run --rm --entrypoint /bin/sh "$IMG_V080" -c "readlink -f /usr/local/bin/strigid"
   ls -lh --time-style=long-iso "$MODEL_DIR"
 } | tee "$VAL_DIR/raw/host_and_provenance.txt"
 
