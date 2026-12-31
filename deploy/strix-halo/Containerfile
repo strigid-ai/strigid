@@ -1,9 +1,9 @@
-# Build Strigid v0.7.2 (Gufo v0.45+ 3-stage ScreenHead, 15-token context copy, 16-WGP side stream, queue/cache/prefill/ViT/batch16 fusion, reasoning_effort="none" budget-0)
+# Build Strigid v0.8.0 (Gufo v0.46+ LoadOnce non-temporal decode loads on IQ4_NL/Q8_0/MXFP4, top-p/top-k bounded ScreenHead, 2-stage MTP draft shortlist, PackDense12 routers, line-numbered/JSON PromptViews, 16-WGP side stream)
 # targeting AMD Strix Halo (gfx1151, Radeon 8060S) on Linux x86_64 using Gufo's
 # pinned Nix + Cachix ROCm 10.1.0 toolchain (with rocr-fixed-cwsr-rocm10.patch).
 #
 # Build on a Strix Halo host (--network=host uses host egress; --memory=32g protects live workloads):
-#   sudo podman build --network=host --memory=32g -t localhost/strigid:v0.7.2 -f deploy/strix-halo/Containerfile .
+#   sudo podman build --network=host --memory=32g -t localhost/strigid:v0.8.0 -f deploy/strix-halo/Containerfile .
 
 FROM docker.io/nixos/nix:latest AS builder
 RUN printf '%s\n' \
@@ -66,9 +66,11 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
             cache_retention_test \
             cache_streaming_test \
             json_schema_test \
+            prompt_views_test \
             nemochonk_nano_probe_test \
             nemochonk_nano_text_test \
             nemochonk_nano_coupled_test \
+            nemochonk_nano_dense_test \
             nemochonk_nano_activations_test \
             nemochonk_nano_recurrence_test \
             nemochonk_nano_indexer_test \
@@ -85,6 +87,7 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
           /tmp/build-ext/tests/runtime/cache/cache_retention_test && \
           /tmp/build-ext/tests/runtime/cache/cache_streaming_test && \
           /tmp/build-ext/json_schema_test && \
+          /tmp/build-ext/prompt_views_test && \
           /tmp/build-ext/extensions/build/nemochonk_nano/build/nemochonk_nano_probe_test && \
           /tmp/build-ext/extensions/build/nemochonk_nano/build/nemochonk_nano_text_test && \
           /tmp/build-ext/extensions/build/nemochonk_nano/build/nemochonk_nano_coupled_test && \
@@ -95,6 +98,8 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
           cp -a "${EXT_BIN}/nemochonk_nano_spec_check" /tmp/strigid-spec-check && \
           cp -a "${EXT_BIN}/nemochonk_nano_batch_check" /tmp/strigid-batch-check && \
           cp -a "${EXT_BIN}/nemochonk_nano_rollback_check" /tmp/strigid-rollback-check && \
+          cp -a "${EXT_BIN}/nemochonk_nano_coupled_test" /tmp/strigid-coupled-test && \
+          cp -a "${EXT_BIN}/nemochonk_nano_dense_test" /tmp/strigid-dense-test && \
           cp -a "${EXT_BIN}/nemochonk_nano_activations_test" /tmp/strigid-activations-test && \
           cp -a "${EXT_BIN}/nemochonk_nano_recurrence_test" /tmp/strigid-recurrence-test && \
           cp -a "${EXT_BIN}/nemochonk_nano_indexer_test" /tmp/strigid-indexer-test && \
@@ -103,7 +108,7 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
           cp -a "${EXT_BIN}/nemochonk_nano_vision_check" /tmp/strigid-vision-check \
         ) && \
         rm -rf /tmp/build-ext /tmp/ext-work && \
-        WRAPPED_BINS="strigid-gemv-bench strigid-prefill-bench strigid-ppl-eval strigid-spec-check strigid-batch-check strigid-rollback-check strigid-activations-test strigid-recurrence-test strigid-indexer-test strigid-stream-kernels-test strigid-vision-kernels-test strigid-vision-check" && \
+        WRAPPED_BINS="strigid-gemv-bench strigid-prefill-bench strigid-ppl-eval strigid-spec-check strigid-batch-check strigid-rollback-check strigid-coupled-test strigid-dense-test strigid-activations-test strigid-recurrence-test strigid-indexer-test strigid-stream-kernels-test strigid-vision-kernels-test strigid-vision-check" && \
         ldd /tmp/strigid-ngram-build /tmp/strigid-tokenize /tmp/strigid-quantize-dense \
           $(for b in $WRAPPED_BINS; do echo "/tmp/$b"; done) \
           | awk "/\/nix\/store\//{print \$3}" | sort -u > /tmp/extra-store-paths.txt && \
@@ -122,7 +127,7 @@ RUN nix build --accept-flake-config --no-write-lock-file --print-build-logs \
     cp -a /tmp/strigid-ngram-build /stage/usr/local/bin/strigid-ngram-build && \
     cp -a /tmp/strigid-tokenize /stage/usr/local/bin/strigid-tokenize && \
     cp -a /tmp/strigid-quantize-dense /stage/usr/local/bin/strigid-quantize-dense && \
-    for b in strigid-gemv-bench strigid-prefill-bench strigid-ppl-eval strigid-spec-check strigid-batch-check strigid-rollback-check strigid-activations-test strigid-recurrence-test strigid-indexer-test strigid-stream-kernels-test strigid-vision-kernels-test strigid-vision-check; do \
+    for b in strigid-gemv-bench strigid-prefill-bench strigid-ppl-eval strigid-spec-check strigid-batch-check strigid-rollback-check strigid-coupled-test strigid-dense-test strigid-activations-test strigid-recurrence-test strigid-indexer-test strigid-stream-kernels-test strigid-vision-kernels-test strigid-vision-check; do \
       cp -a "/tmp/${b}" "/stage/usr/local/bin/.${b}-wrapped" && \
       cp -a "/tmp/${b}.wrap" "/stage/usr/local/bin/${b}"; \
     done && \

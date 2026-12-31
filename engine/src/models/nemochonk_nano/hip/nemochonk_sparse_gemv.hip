@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <stdexcept>
 
+#include "src/models/nemochonk_nano/hip/nemochonk_load_once.hpp"
 #include "src/models/nemochonk_nano/hip/nemochonk_sparse_gemv.hpp"
 
 namespace gufo::models::nemochonk::hipk {
@@ -95,8 +96,8 @@ __global__ __launch_bounds__(kColThreads) void ColGemvPartialKernel(
 #pragma unroll
     for (int i = 0; i < 16; ++i)
       w[i] = (need >> i) & 1u
-                 ? *reinterpret_cast<const std::uint32_t*>(
-                       qs + static_cast<std::size_t>(off + i) * n + r0)
+                 ? LoadOnce(reinterpret_cast<const std::uint32_t*>(
+                       qs + static_cast<std::size_t>(off + i) * n + r0))
                  : 0u;
 #pragma unroll
     for (int i = 0; i < 16; ++i) {

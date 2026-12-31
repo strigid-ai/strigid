@@ -1,0 +1,10 @@
+started_utc=2026-12-31T01:12:01Z
+Linux ai 7.0.0-56-generic #56-Ubuntu SMP PREEMPT_DYNAMIC Mon Dec  7 15:38:14 UTC 2026 x86_64 GNU/Linux
+v0.7.2_image=d87eea7f2f51ac1b822c3a652f29d8692982b78bf87494f9e95d089d10caa4a0 digest=sha256:1390ca6e8885e5cb42af4bdffac9c410a3c4de13fb813abe2c6f4eac1dd96e80 created=2026-12-30 22:05:56.686865981 +0000 UTC
+v0.8.0_image=ad1abd5505fe64818a57b8eb6c8c2eea3d3053fc0c6f27bd99e7e8c7fb7ef9db digest=sha256:c6b61aeb7efaa773138555fe7153fadc11d9b8929af7478e5517c68515b1b9c6 created=2026-12-31 00:59:12.847823163 +0000 UTC
+total 105G
+-rw-r--r-- 1 dave dave  51G 2026-12-23 19:33 NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf
+-rw-rw-r-- 1 dave dave  52G 2026-12-18 21:25 NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf
+-rw-rw-r-- 1 dave dave 3.2G 2026-12-18 21:15 mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf
+-rw-r--r-- 1 root llm  129M 2026-12-22 17:24 nemochonk.sngram
+completed_utc=2026-12-31T01:49:40Z

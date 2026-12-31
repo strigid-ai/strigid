@@ -304,9 +304,28 @@ public:
       m.bf16 = false;
     } else {
       m.bf16 = true;
+      Pack12(m, static_cast<std::uint8_t*>(dev), t->size_bytes);
     }
     Check(hipStreamSynchronize(s_), "router copy");
     return m;
+  }
+
+  /// Adds the 12-bit copy of a BF16 matrix in the half of its F32 room
+  /// (`bytes` at `dev`) that BF16 leaves free.
+  void Pack12(hipk::DenseMatrix& m, std::uint8_t* dev, std::size_t bytes) {
+    const std::size_t used = bytes / 2;
+    if (m.k % 256 != 0 ||
+        hipk::Dense12Words(m.n, m.k) * sizeof(std::uint32_t) > bytes - used)
+      return;
+    auto* packed = reinterpret_cast<std::uint32_t*>(dev + used);
+    int misses = 0;
+    hipk::PackDense12(s_, m, packed, flag_);  // *flag_ is 0: all were exact
+    Check(
+        hipMemcpyAsync(&misses, flag_, sizeof(int), hipMemcpyDeviceToHost, s_),
+        "router packing");
+    Check(hipStreamSynchronize(s_), "router packing");
+    if (misses == 0)
+      m.packed = packed;
   }
 
   void Finish() {
@@ -584,7 +603,7 @@ struct Engine::Scratch {
   hipk::GdpReplay
       replay[std::max(Engine::kMaxVerifyBatch, Engine::kMaxDecodeBatch)];
   int log_side{0};
-  std::optional<float> screen;  // screened head margin (Verify)
+  std::optional<HeadScreen> screen;  // of the pass's head (Verify)
   // DecodeBatch / VerifyBatch: the pass's rows, lane by lane (null: one
   // session).
   const Lane* lanes{nullptr};
@@ -887,12 +906,12 @@ Engine::~Engine() {
   for (void* p :
        {static_cast<void*>(mtp_hidden_), static_cast<void*>(draft_hidden_),
         static_cast<void*>(sign_bits_), static_cast<void*>(sign_scale_),
-        static_cast<void*>(sign_dims_), static_cast<void*>(sl_ids_),
-        static_cast<void*>(sl_logits_), static_cast<void*>(logs_),
-        static_cast<void*>(cp_state_), static_cast<void*>(cp_conv_),
-        static_cast<void*>(cp_logits_), static_cast<void*>(cp_h_last_),
-        static_cast<void*>(batch_logits_), static_cast<void*>(lane_h_),
-        mtp_arena_})
+        static_cast<void*>(sign_dims_), static_cast<void*>(sign_spread_),
+        static_cast<void*>(sl_ids_), static_cast<void*>(sl_logits_),
+        static_cast<void*>(logs_), static_cast<void*>(cp_state_),
+        static_cast<void*>(cp_conv_), static_cast<void*>(cp_logits_),
+        static_cast<void*>(cp_h_last_), static_cast<void*>(batch_logits_),
+        static_cast<void*>(lane_h_), mtp_arena_})
     if (p != nullptr)
       (void)hipFree(p);
   for (void* p : owned_)
@@ -1106,9 +1125,12 @@ std::unique_ptr<Engine> Engine::Load(
       e->sign_bits_ = Alloc<std::uint32_t>(kSignWords, "sign head");
       e->sign_scale_ = Alloc<float>(C::kVocab, "sign head");
       e->sign_dims_ = Alloc<std::int32_t>(hipk::kSignDims, "sign head");
+      e->sign_spread_ = Alloc<float>(hipk::kSignDims, "sign head");
       {
-        std::vector<float> energy(C::kEmbd);
-        hipk::ColumnEnergy(e->stream_, e->output_, e->mtp_hidden_);
+        // Each column's energy and then its sum, over every 16th row.
+        std::vector<float> energy(std::size_t{2} * C::kEmbd);
+        hipk::ColumnEnergy(e->stream_, e->output_, e->mtp_hidden_,
+                           e->mtp_hidden_ + C::kEmbd);
         Check(hipMemcpyAsync(energy.data(), e->mtp_hidden_,
                              energy.size() * sizeof(float),
                              hipMemcpyDeviceToHost, e->stream_),
@@ -1119,17 +1141,34 @@ std::unique_ptr<Engine> Engine::Load(
         std::stable_sort(dims.begin(), dims.end(),
                          [&](int a, int b) { return energy[a] > energy[b]; });
         dims.resize(hipk::kSignDims);
-        std::sort(dims.begin(), dims.end());
+        std::sort(dims.begin(), dims.begin() + hipk::kSignLead);
+        std::sort(dims.begin() + hipk::kSignLead, dims.end());
         Check(hipMemcpyAsync(e->sign_dims_, dims.data(),
                              dims.size() * sizeof(std::int32_t),
                              hipMemcpyHostToDevice, e->stream_),
               "sign head");
         Check(hipStreamSynchronize(e->stream_), "sign head");
+        std::vector<float> spread;
+        spread.reserve(dims.size());
+        for (const std::int32_t c : dims) {
+          constexpr float kSampled = static_cast<float>(C::kVocab) / 16.0F;
+          const float square = energy[static_cast<std::size_t>(c)] / kSampled;
+          const float mean =
+              energy[static_cast<std::size_t>(c) + C::kEmbd] / kSampled;
+          // Not zero for a constant column.
+          const float var = std::max(square - mean * mean, square / 1024.0F);
+          spread.push_back(var > 0.0F ? std::sqrt(var) : 1.0F);
+        }
+        Check(hipMemcpyAsync(e->sign_spread_, spread.data(),
+                             spread.size() * sizeof(float),
+                             hipMemcpyHostToDevice, e->stream_),
+              "sign head");
+        Check(hipStreamSynchronize(e->stream_), "sign head");
       }
       hipk::BuildSignMatrix(e->stream_, e->output_, e->sign_dims_,
-                            e->sign_bits_, e->sign_scale_);
+                            e->sign_spread_, e->sign_bits_, e->sign_scale_);
       e->sign_head_ = {e->sign_bits_, e->sign_scale_, e->sign_dims_,
-                       static_cast<int>(C::kVocab)};
+                       e->sign_spread_, static_cast<int>(C::kVocab)};
       // Lane i of a batched draft at i (the single-session draft: lane 0).
       constexpr std::size_t kLanesShortlist =
           std::size_t{kMaxVerifyBatch} * kShortlist;
@@ -1139,8 +1178,8 @@ std::unique_ptr<Engine> Engine::Load(
           std::size_t{kMaxVerifyRows} * kMaxVerifyBatch * C::kEmbd;
       e->draft_hidden_ = Alloc<float>(kDraftHidden, "MTP hidden");
       Check(hipStreamSynchronize(e->stream_), "sign head");
-      e->mtp_bytes_ += kSignWords * 4 + C::kVocab * 4 + kLanesShortlist * 8 +
-                       kDraftHidden * 4;
+      e->mtp_bytes_ += kSignWords * 4 + C::kVocab * 4 + hipk::kSignDims * 8 +
+                       kLanesShortlist * 8 + kDraftHidden * 4;
       e->mtp_loaded_ = true;
     }
     // Nothing reads the trunk mapping again: drop its pages from the process.
@@ -1232,13 +1271,13 @@ std::unique_ptr<Engine> Engine::Load(
            {&b.gdp_proj, &b.gdp_tail1, &b.gdp_tail2, &b.mqa_proj, &b.mqa_idx_k,
             &b.dense_up, &b.up_shexp, &b.latent_down})
         w->tail = hipk::PackQ8Tails(e->stream_, *w);
-    // Column copies of the relu2 down matrices for decode.
-    for (auto& b : e->blocks_) {
+    // Column copies of the relu2 down matrices for decode and drafts.
+    const auto column_down = [&](DeviceBlock& b, std::size_t& bytes_acc) {
       const hipk::Q8Matrix* down = b.kind.ffn == Ffn::kMoe     ? &b.down_shexp
                                    : b.kind.ffn == Ffn::kDense ? &b.dense_down
                                                                : nullptr;
       if (down == nullptr || down->qs == nullptr)
-        continue;
+        return;
       auto* qs = Alloc<std::int8_t>(static_cast<std::size_t>(down->n) * down->k,
                                     "column down");
       auto* d = Alloc<__half>(
@@ -1246,7 +1285,7 @@ std::unique_ptr<Engine> Engine::Load(
       e->owned_.insert(e->owned_.end(), {qs, d});
       hipk::BuildColQ8(e->stream_, *down, qs, d);
       b.down_col = {qs, d, down->n, down->k};
-      e->weight_bytes_ += hipk::ColQ8Bytes(down->n, down->k);
+      bytes_acc += hipk::ColQ8Bytes(down->n, down->k);
       if (e->col_scratch_ == nullptr) {
         const std::size_t bytes =
             hipk::ColGemvScratchBytes(static_cast<int>(Config::kEmbd));
@@ -1254,7 +1293,11 @@ std::unique_ptr<Engine> Engine::Load(
         e->owned_.push_back(e->col_scratch_);
         e->weight_bytes_ += bytes;
       }
-    }
+    };
+    for (auto& b : e->blocks_)
+      column_down(b, e->weight_bytes_);
+    if (e->mtp_loaded_)
+      column_down(e->mtp_block_, e->mtp_bytes_);
     Check(hipStreamSynchronize(e->stream_), "column down");
     // The prompt passes' GEMMs read the scales by chunk ([k/64][n][2]): keep
     // w.d intact for all IQ4_NL, fallback, and kF16x2 decode/prefill paths, and
@@ -1566,14 +1609,13 @@ void Engine::Down(Scratch& sc, const DeviceBlock& b, const hipk::Q8Matrix& w,
 }
 
 void Engine::Head(Scratch& sc, const float* x, float* logits, int rows,
-                  std::optional<float> screen) {
-  if (screen && screen_head_.prefix != nullptr && rows <= kMaxBatchRows) {
-    for (int r = 0; r < rows; r += hipk::kScreenRows)
-      hipk::ScreenHead(
-          stream_, output_, screen_head_,
-          x + static_cast<std::size_t>(r) * Config::kEmbd, Config::kEmbd,
-          logits + static_cast<std::size_t>(r) * Config::kVocab, Config::kVocab,
-          std::min(rows - r, hipk::kScreenRows), screen_scratch_, *screen);
+                  std::optional<HeadScreen> screen) {
+  screen = UsableScreen(screen, rows);
+  if (screen && rows <= kMaxBatchRows) {
+    static_assert(kMaxBatchRows <= hipk::kScreenRows);
+    hipk::ScreenHead(stream_, output_, screen_head_, x, Config::kEmbd, logits,
+                     Config::kVocab, rows, screen_scratch_, screen->margin,
+                     screen->bounds);
     return;
   }
   // A request's logits (its last row, in-pass checkpoint rows) read the
@@ -1966,6 +2008,24 @@ void Engine::PrefetchAfterGdp(const DeviceBlock& b) {
       AddHead(p, *w, kPrefetchInputBytes);
   }
   hipk::Prefetch(side_, p, gdp_pairs_, ++gdp_launches_ * hipk::kGdpMegaPairs);
+}
+
+void Engine::PrefetchNext(bool drafting) {
+  if (!side_concurrent_)
+    return;
+  Check(hipEventRecord(fork_ev_, stream_), "prefetch fork");
+  Check(hipStreamWaitEvent(side_, fork_ev_, 0), "prefetch fork");
+  hipk::PrefetchRanges p;
+  if (mtp_loaded_)
+    AddHead(p, mtp_eh_proj_, kPrefetchInputBytes);
+  // Not between drafts: it would push the draft head's first sketch, which the
+  // next draft reads again, out of the cache.
+  if (!drafting) {
+    const DeviceBlock& b = blocks_.front();
+    AddHead(p, b.kind.mixer == Mixer::kGdp ? b.gdp_proj : b.mqa_proj,
+            kPrefetchInputBytes);
+  }
+  hipk::Prefetch(side_, p);
 }
 
 bool Engine::QueueExperts(const DeviceBlock& b, Scratch& sc, int rows,
@@ -2732,6 +2792,12 @@ void Engine::Pass(Session& s, Scratch& sc, const std::int32_t* tokens_host,
   sc.replay[0] = {};
   if (mtp_loaded_ && follow)
     MtpFollow(s, sc, pos0, rows);
+  if (!sc.prefill)
+    PrefetchNext(false);
+}
+
+void Engine::Synchronize(const char* what) {
+  Check(hipStreamSynchronize(stream_), what);
 }
 
 void Engine::FinishPrefill(const char* what) {
@@ -2957,13 +3023,13 @@ void Engine::PrefillThrough(Session& s, std::span<const std::int32_t> tokens,
 }
 
 void Engine::Decode(Session& s, std::span<const std::int32_t> tokens,
-                    float* logits_out, std::optional<float> screen) {
+                    float* logits_out, std::optional<HeadScreen> screen) {
   const int rows = static_cast<int>(tokens.size());
   if (rows > decode_scratch_->rows)
     throw std::runtime_error("nemochonk: decode batch too wide");
   Scratch& sc = *decode_scratch_;
   // Only the session's own row is screened: other callers read every logit.
-  sc.screen = logits_out == nullptr ? screen : std::nullopt;
+  sc.screen = logits_out == nullptr ? UsableScreen(screen, 1) : std::nullopt;
   // Without `logits_out`, only the last row's logits (the session's one
   // row).
   try {
@@ -2973,9 +3039,10 @@ void Engine::Decode(Session& s, std::span<const std::int32_t> tokens,
     sc.screen.reset();
     throw;
   }
-  if (sc.screen && screen_head_.prefix != nullptr) {
+  if (sc.screen) {
     s.logits_screened_ = true;
-    s.logits_margin_ = *sc.screen;
+    s.logits_margin_ = sc.screen->margin;
+    s.logits_bounded_ = sc.screen->bounds;
     if (!mtp_loaded_)  // with MTP, MtpFollow keeps it in h_last_
       Check(
           hipMemcpyAsync(
@@ -3153,7 +3220,7 @@ void Engine::LanesFollow(std::span<const Lane> lanes, std::span<const int> keep,
 
 void Engine::DecodeBatch(std::span<Session* const> sessions,
                          std::span<const std::int32_t> tokens,
-                         std::optional<float> screen) {
+                         std::optional<HeadScreen> screen) {
   using C = Config;
   const int rows = static_cast<int>(sessions.size());
   if (rows < 1 || rows > kMaxDecodeBatch || tokens.size() != sessions.size())
@@ -3162,14 +3229,14 @@ void Engine::DecodeBatch(std::span<Session* const> sessions,
   for (int r = 0; r < rows; ++r)
     lanes.push_back({sessions[r], r, 1, sessions[r]->pos_});
   Scratch& sc = *decode_scratch_;
-  sc.screen = screen;
+  sc.screen = screen = UsableScreen(screen, rows);
   try {
     LanesPass(lanes, tokens, batch_logits_);
   } catch (...) {
     sc.screen.reset();
     throw;
   }
-  const bool screened = sc.screen && screen_head_.prefix != nullptr;
+  const bool screened = screen.has_value();
   sc.screen.reset();
   // Every session's rows in one launch.
   static_assert(2 * kMaxDecodeBatch <= hipk::CopyList::kMax);
@@ -3183,7 +3250,8 @@ void Engine::DecodeBatch(std::span<Session* const> sessions,
     const auto row = static_cast<std::size_t>(L.row0);
     keep(batch_logits_ + row * C::kVocab, L.s->logits_, C::kVocab);
     L.s->logits_screened_ = screened;
-    L.s->logits_margin_ = screened ? *screen : 0.0f;
+    L.s->logits_margin_ = screened ? screen->margin : 0.0f;
+    L.s->logits_bounded_ = screened && screen->bounds;
     if (screened && !mtp_loaded_)  // with MTP, LaneFollow keeps h_last_
       keep(sc.xh + row * C::kEmbd, L.s->screen_x_.get(), C::kEmbd);
   }
@@ -3199,7 +3267,7 @@ void Engine::DecodeBatch(std::span<Session* const> sessions,
 
 void Engine::VerifyBatch(std::span<Session* const> sessions,
                          std::span<const std::span<const std::int32_t>> tokens,
-                         float* logits_out, std::optional<float> screen) {
+                         float* logits_out, std::optional<HeadScreen> screen) {
   const int n = static_cast<int>(sessions.size());
   if (n < 1 || n > kMaxVerifyBatch || tokens.size() != sessions.size())
     throw std::logic_error("nemochonk: verify batch size");
@@ -3239,7 +3307,7 @@ void Engine::AbandonVerify() noexcept {
 }
 
 void Engine::Verify(Session& s, std::span<const std::int32_t> tokens,
-                    float* logits_out, std::optional<float> screen,
+                    float* logits_out, std::optional<HeadScreen> screen,
                     int tree_mode) {
   const int rows = static_cast<int>(tokens.size());
   if (rows < 1 || rows > kMaxCopyRows)
@@ -3289,6 +3357,7 @@ void Engine::SetFrontierLogits(std::span<const Frontier> rows) {
     list.floats[list.n++] = Config::kVocab;
     f.s->logits_screened_ = f.screened && screen_head_.prefix != nullptr;
     f.s->logits_margin_ = 0.0f;
+    f.s->logits_bounded_ = false;  // not read as bounds
   }
   hipk::CopyRegions(stream_, list);
 }
@@ -3300,6 +3369,23 @@ void Engine::FullLogits(Session& s) {
   hipk::GemvQ8(stream_, output_, s.head_input(), Config::kEmbd, s.logits_,
                Config::kVocab, 1, hipk::Epilogue::kStore);
   s.logits_screened_ = false;
+}
+
+std::optional<HeadScreen> Engine::UsableScreen(std::optional<HeadScreen> screen,
+                                               int rows) const {
+  if (screen_head_.prefix == nullptr ||
+      (screen && screen->bounds && rows > hipk::kBoundRows))
+    return std::nullopt;
+  return screen;
+}
+
+void Engine::FullVerifyLogits(const Session& s, float* logits_out, int row0,
+                              int rows) {
+  (void)s;
+  Head(*decode_scratch_,
+       decode_scratch_->xh + static_cast<std::size_t>(row0) * Config::kEmbd,
+       logits_out + static_cast<std::size_t>(row0) * Config::kVocab, rows,
+       std::nullopt);
 }
 
 void Engine::AcceptBatch(std::span<const Kept> kept) {
@@ -3473,7 +3559,8 @@ Engine::DraftPick Engine::MtpDraftGreedy(Session& s, std::int32_t token,
   MtpDraft(s, token, step);
   hipk::ShortlistPick(stream_, sl_logits_, sl_ids_, kShortlist,
                       &host_dev_->pick_token, &host_dev_->pick_prob);
-  Check(hipStreamSynchronize(stream_), "draft pick");
+  PrefetchNext(true);
+  Synchronize("draft pick");
   return {host_out_->pick_token, host_out_->pick_prob};
 }
 
@@ -3490,7 +3577,8 @@ void Engine::MtpDraftTop(Session& s, std::int32_t token, int step, int k,
                  host_dev_->top_vals);
     hipk::MapIds(stream_, sl_ids_, host_dev_->top_ids, k);
   }
-  Check(hipStreamSynchronize(stream_), "draft top");
+  PrefetchNext(true);
+  Synchronize("draft top");
   std::memcpy(ids, host_out_->top_ids, k * sizeof(std::int32_t));
   std::memcpy(logits, host_out_->top_vals, k * sizeof(float));
 }

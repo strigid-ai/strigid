@@ -1,0 +1,21 @@
+{
+ "label": "v080_quality_gate",
+ "url": "http://127.0.0.1:18735",
+ "model": "nemochonk-nano-95b-a7b",
+ "started": "2026-12-31T01:48:24+0000",
+ "health_status": 200,
+ "health": {
+  "status": "ok"
+ },
+ "chars_per_token": 3.129,
+ "quality": {
+  "json_ok": 30,
+  "json_n": 30,
+  "json_bad": [],
+  "tools_ok": 80,
+  "tools_n": 80,
+  "tools_bad": [],
+  "tool_call_wall_s": 0.44
+ },
+ "elapsed_s": 53
+}

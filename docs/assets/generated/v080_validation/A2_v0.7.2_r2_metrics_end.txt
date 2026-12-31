@@ -1,0 +1,368 @@
+# HELP gufo_device_lost_total Confirmed GPU context losses
+# TYPE gufo_device_lost_total counter
+gufo_device_lost_total 0
+# HELP llamacpp:prompt_tokens_total Total prompt tokens processed, excluding cache hits
+# TYPE llamacpp:prompt_tokens_total counter
+llamacpp:prompt_tokens_total 288374
+# HELP llamacpp:prompt_tokens_cached_total Total prompt tokens reused from cache
+# TYPE llamacpp:prompt_tokens_cached_total counter
+llamacpp:prompt_tokens_cached_total 551949
+# HELP llamacpp:prompt_seconds_total Prompt process time
+# TYPE llamacpp:prompt_seconds_total counter
+llamacpp:prompt_seconds_total 118.64415161199999
+# HELP llamacpp:tokens_predicted_total Total tokens generated
+# TYPE llamacpp:tokens_predicted_total counter
+llamacpp:tokens_predicted_total 50425
+# HELP llamacpp:tokens_predicted_seconds_total Predict process time
+# TYPE llamacpp:tokens_predicted_seconds_total counter
+llamacpp:tokens_predicted_seconds_total 947.567308615
+# HELP llamacpp:n_tokens_max Largest observed n_tokens.
+# TYPE llamacpp:n_tokens_max counter
+llamacpp:n_tokens_max 101333
+# HELP llamacpp:spec_decode_num_drafts_total Total speculative verification rounds
+# TYPE llamacpp:spec_decode_num_drafts_total counter
+llamacpp:spec_decode_num_drafts_total 19091
+# HELP llamacpp:spec_decode_num_draft_tokens_total Total draft tokens proposed
+# TYPE llamacpp:spec_decode_num_draft_tokens_total counter
+llamacpp:spec_decode_num_draft_tokens_total 37184
+# HELP llamacpp:spec_decode_num_accepted_tokens_total Total draft tokens accepted
+# TYPE llamacpp:spec_decode_num_accepted_tokens_total counter
+llamacpp:spec_decode_num_accepted_tokens_total 27258
+# HELP gufo_spec_lookup_tokens_total Total prompt-lookup copies proposed
+# TYPE gufo_spec_lookup_tokens_total counter
+gufo_spec_lookup_tokens_total 0
+# HELP gufo_spec_lookup_accepted_tokens_total Total prompt-lookup copies accepted
+# TYPE gufo_spec_lookup_accepted_tokens_total counter
+gufo_spec_lookup_accepted_tokens_total 0
+# HELP llamacpp:prompt_tokens_seconds Prompt processing speed in tokens per second
+# TYPE llamacpp:prompt_tokens_seconds gauge
+llamacpp:prompt_tokens_seconds 516.17830890772711
+# HELP llamacpp:predicted_tokens_seconds Generation speed in tokens per second
+# TYPE llamacpp:predicted_tokens_seconds gauge
+llamacpp:predicted_tokens_seconds 52.019910089983874
+# HELP llamacpp:requests_processing Number of admitted requests, including cache preparation
+# TYPE llamacpp:requests_processing gauge
+llamacpp:requests_processing 0
+# HELP llamacpp:requests_deferred Number of requests waiting for a session
+# TYPE llamacpp:requests_deferred gauge
+llamacpp:requests_deferred 0
+# HELP llamacpp:kv_cache_usage_ratio In-flight prompt and generated tokens over sessions times context; excludes retained cache
+# TYPE llamacpp:kv_cache_usage_ratio gauge
+llamacpp:kv_cache_usage_ratio 0
+# HELP gufo_request_queue_seconds Time from request arrival until a session admits it, including cache preparation; requests that end before admission are not counted
+# TYPE gufo_request_queue_seconds histogram
+gufo_request_queue_seconds_bucket{le="0.001"} 0
+gufo_request_queue_seconds_bucket{le="0.01"} 54
+gufo_request_queue_seconds_bucket{le="0.05"} 150
+gufo_request_queue_seconds_bucket{le="0.1"} 150
+gufo_request_queue_seconds_bucket{le="0.25"} 154
+gufo_request_queue_seconds_bucket{le="0.5"} 154
+gufo_request_queue_seconds_bucket{le="1"} 154
+gufo_request_queue_seconds_bucket{le="2.5"} 154
+gufo_request_queue_seconds_bucket{le="5"} 154
+gufo_request_queue_seconds_bucket{le="10"} 154
+gufo_request_queue_seconds_bucket{le="30"} 154
+gufo_request_queue_seconds_bucket{le="60"} 154
+gufo_request_queue_seconds_bucket{le="120"} 154
+gufo_request_queue_seconds_bucket{le="300"} 154
+gufo_request_queue_seconds_bucket{le="600"} 154
+gufo_request_queue_seconds_bucket{le="1200"} 154
+gufo_request_queue_seconds_bucket{le="+Inf"} 154
+gufo_request_queue_seconds_sum 3.266848781999999
+gufo_request_queue_seconds_count 154
+# HELP gufo_time_to_first_token_seconds Time from request arrival until the first generated token; requests that end before one are not counted
+# TYPE gufo_time_to_first_token_seconds histogram
+gufo_time_to_first_token_seconds_bucket{le="0.001"} 0
+gufo_time_to_first_token_seconds_bucket{le="0.01"} 0
+gufo_time_to_first_token_seconds_bucket{le="0.05"} 0
+gufo_time_to_first_token_seconds_bucket{le="0.1"} 9
+gufo_time_to_first_token_seconds_bucket{le="0.25"} 41
+gufo_time_to_first_token_seconds_bucket{le="0.5"} 91
+gufo_time_to_first_token_seconds_bucket{le="1"} 131
+gufo_time_to_first_token_seconds_bucket{le="2.5"} 147
+gufo_time_to_first_token_seconds_bucket{le="5"} 149
+gufo_time_to_first_token_seconds_bucket{le="10"} 152
+gufo_time_to_first_token_seconds_bucket{le="30"} 153
+gufo_time_to_first_token_seconds_bucket{le="60"} 154
+gufo_time_to_first_token_seconds_bucket{le="120"} 154
+gufo_time_to_first_token_seconds_bucket{le="300"} 154
+gufo_time_to_first_token_seconds_bucket{le="600"} 154
+gufo_time_to_first_token_seconds_bucket{le="1200"} 154
+gufo_time_to_first_token_seconds_bucket{le="+Inf"} 154
+gufo_time_to_first_token_seconds_sum 157.54811168000012
+gufo_time_to_first_token_seconds_count 154
+# HELP gufo_e2e_request_latency_seconds Time from request arrival until successful engine completion
+# TYPE gufo_e2e_request_latency_seconds histogram
+gufo_e2e_request_latency_seconds_bucket{le="0.001"} 0
+gufo_e2e_request_latency_seconds_bucket{le="0.01"} 0
+gufo_e2e_request_latency_seconds_bucket{le="0.05"} 0
+gufo_e2e_request_latency_seconds_bucket{le="0.1"} 0
+gufo_e2e_request_latency_seconds_bucket{le="0.25"} 1
+gufo_e2e_request_latency_seconds_bucket{le="0.5"} 4
+gufo_e2e_request_latency_seconds_bucket{le="1"} 19
+gufo_e2e_request_latency_seconds_bucket{le="2.5"} 40
+gufo_e2e_request_latency_seconds_bucket{le="5"} 59
+gufo_e2e_request_latency_seconds_bucket{le="10"} 107
+gufo_e2e_request_latency_seconds_bucket{le="30"} 153
+gufo_e2e_request_latency_seconds_bucket{le="60"} 154
+gufo_e2e_request_latency_seconds_bucket{le="120"} 154
+gufo_e2e_request_latency_seconds_bucket{le="300"} 154
+gufo_e2e_request_latency_seconds_bucket{le="600"} 154
+gufo_e2e_request_latency_seconds_bucket{le="1200"} 154
+gufo_e2e_request_latency_seconds_bucket{le="+Inf"} 154
+gufo_e2e_request_latency_seconds_sum 1137.053267211
+gufo_e2e_request_latency_seconds_count 154
+# HELP gufo_time_per_output_token_seconds Mean time between generated tokens in a successful request with at least two generated tokens
+# TYPE gufo_time_per_output_token_seconds histogram
+gufo_time_per_output_token_seconds_bucket{le="0.001"} 0
+gufo_time_per_output_token_seconds_bucket{le="0.005"} 2
+gufo_time_per_output_token_seconds_bucket{le="0.01"} 47
+gufo_time_per_output_token_seconds_bucket{le="0.02"} 91
+gufo_time_per_output_token_seconds_bucket{le="0.05"} 149
+gufo_time_per_output_token_seconds_bucket{le="0.1"} 153
+gufo_time_per_output_token_seconds_bucket{le="0.25"} 154
+gufo_time_per_output_token_seconds_bucket{le="0.5"} 154
+gufo_time_per_output_token_seconds_bucket{le="1"} 154
+gufo_time_per_output_token_seconds_bucket{le="2.5"} 154
+gufo_time_per_output_token_seconds_bucket{le="5"} 154
+gufo_time_per_output_token_seconds_bucket{le="10"} 154
+gufo_time_per_output_token_seconds_bucket{le="30"} 154
+gufo_time_per_output_token_seconds_bucket{le="+Inf"} 154
+gufo_time_per_output_token_seconds_sum 3.1726264808669202
+gufo_time_per_output_token_seconds_count 154
+# HELP gufo_inter_token_latency_seconds Time between consecutive generated tokens within a request
+# TYPE gufo_inter_token_latency_seconds histogram
+gufo_inter_token_latency_seconds_bucket{le="0.001"} 27160
+gufo_inter_token_latency_seconds_bucket{le="0.005"} 27160
+gufo_inter_token_latency_seconds_bucket{le="0.01"} 27160
+gufo_inter_token_latency_seconds_bucket{le="0.02"} 29789
+gufo_inter_token_latency_seconds_bucket{le="0.05"} 41234
+gufo_inter_token_latency_seconds_bucket{le="0.1"} 50093
+gufo_inter_token_latency_seconds_bucket{le="0.25"} 50245
+gufo_inter_token_latency_seconds_bucket{le="0.5"} 50271
+gufo_inter_token_latency_seconds_bucket{le="1"} 50271
+gufo_inter_token_latency_seconds_bucket{le="2.5"} 50271
+gufo_inter_token_latency_seconds_bucket{le="5"} 50271
+gufo_inter_token_latency_seconds_bucket{le="10"} 50271
+gufo_inter_token_latency_seconds_bucket{le="30"} 50271
+gufo_inter_token_latency_seconds_bucket{le="+Inf"} 50271
+gufo_inter_token_latency_seconds_sum 979.1207484729969
+gufo_inter_token_latency_seconds_count 50271
+# HELP gufo_decode_submission_rows Rows submitted per text runner decode call, including failed calls
+# TYPE gufo_decode_submission_rows histogram
+gufo_decode_submission_rows_bucket{le="1"} 7948
+gufo_decode_submission_rows_bucket{le="2"} 8911
+gufo_decode_submission_rows_bucket{le="3"} 9141
+gufo_decode_submission_rows_bucket{le="4"} 10078
+gufo_decode_submission_rows_bucket{le="5"} 10222
+gufo_decode_submission_rows_bucket{le="6"} 10470
+gufo_decode_submission_rows_bucket{le="7"} 10983
+gufo_decode_submission_rows_bucket{le="8"} 11365
+gufo_decode_submission_rows_bucket{le="16"} 11365
+gufo_decode_submission_rows_bucket{le="32"} 11365
+gufo_decode_submission_rows_bucket{le="64"} 11365
+gufo_decode_submission_rows_bucket{le="+Inf"} 11365
+gufo_decode_submission_rows_sum 23167
+gufo_decode_submission_rows_count 11365
+# HELP gufo_request_prefill_time_seconds Timed prefill work per successful request
+# TYPE gufo_request_prefill_time_seconds histogram
+gufo_request_prefill_time_seconds_bucket{le="0.001"} 0
+gufo_request_prefill_time_seconds_bucket{le="0.01"} 0
+gufo_request_prefill_time_seconds_bucket{le="0.05"} 0
+gufo_request_prefill_time_seconds_bucket{le="0.1"} 21
+gufo_request_prefill_time_seconds_bucket{le="0.25"} 117
+gufo_request_prefill_time_seconds_bucket{le="0.5"} 126
+gufo_request_prefill_time_seconds_bucket{le="1"} 145
+gufo_request_prefill_time_seconds_bucket{le="2.5"} 147
+gufo_request_prefill_time_seconds_bucket{le="5"} 149
+gufo_request_prefill_time_seconds_bucket{le="10"} 152
+gufo_request_prefill_time_seconds_bucket{le="30"} 153
+gufo_request_prefill_time_seconds_bucket{le="60"} 154
+gufo_request_prefill_time_seconds_bucket{le="120"} 154
+gufo_request_prefill_time_seconds_bucket{le="300"} 154
+gufo_request_prefill_time_seconds_bucket{le="600"} 154
+gufo_request_prefill_time_seconds_bucket{le="1200"} 154
+gufo_request_prefill_time_seconds_bucket{le="+Inf"} 154
+gufo_request_prefill_time_seconds_sum 118.64415161199999
+gufo_request_prefill_time_seconds_count 154
+# HELP gufo_request_decode_time_seconds Timed decode work per successful request
+# TYPE gufo_request_decode_time_seconds histogram
+gufo_request_decode_time_seconds_bucket{le="0.001"} 0
+gufo_request_decode_time_seconds_bucket{le="0.01"} 0
+gufo_request_decode_time_seconds_bucket{le="0.05"} 6
+gufo_request_decode_time_seconds_bucket{le="0.1"} 7
+gufo_request_decode_time_seconds_bucket{le="0.25"} 17
+gufo_request_decode_time_seconds_bucket{le="0.5"} 26
+gufo_request_decode_time_seconds_bucket{le="1"} 33
+gufo_request_decode_time_seconds_bucket{le="2.5"} 48
+gufo_request_decode_time_seconds_bucket{le="5"} 66
+gufo_request_decode_time_seconds_bucket{le="10"} 114
+gufo_request_decode_time_seconds_bucket{le="30"} 154
+gufo_request_decode_time_seconds_bucket{le="60"} 154
+gufo_request_decode_time_seconds_bucket{le="120"} 154
+gufo_request_decode_time_seconds_bucket{le="300"} 154
+gufo_request_decode_time_seconds_bucket{le="600"} 154
+gufo_request_decode_time_seconds_bucket{le="1200"} 154
+gufo_request_decode_time_seconds_bucket{le="+Inf"} 154
+gufo_request_decode_time_seconds_sum 947.567308615
+gufo_request_decode_time_seconds_count 154
+# HELP gufo_request_prompt_tokens Prompt tokens per successful request, including cached tokens
+# TYPE gufo_request_prompt_tokens histogram
+gufo_request_prompt_tokens_bucket{le="1"} 0
+gufo_request_prompt_tokens_bucket{le="2"} 0
+gufo_request_prompt_tokens_bucket{le="4"} 0
+gufo_request_prompt_tokens_bucket{le="8"} 0
+gufo_request_prompt_tokens_bucket{le="16"} 0
+gufo_request_prompt_tokens_bucket{le="32"} 1
+gufo_request_prompt_tokens_bucket{le="64"} 9
+gufo_request_prompt_tokens_bucket{le="128"} 110
+gufo_request_prompt_tokens_bucket{le="256"} 111
+gufo_request_prompt_tokens_bucket{le="512"} 113
+gufo_request_prompt_tokens_bucket{le="1024"} 125
+gufo_request_prompt_tokens_bucket{le="2048"} 127
+gufo_request_prompt_tokens_bucket{le="4096"} 127
+gufo_request_prompt_tokens_bucket{le="8192"} 129
+gufo_request_prompt_tokens_bucket{le="16384"} 131
+gufo_request_prompt_tokens_bucket{le="32768"} 146
+gufo_request_prompt_tokens_bucket{le="65536"} 153
+gufo_request_prompt_tokens_bucket{le="131072"} 154
+gufo_request_prompt_tokens_bucket{le="262144"} 154
+gufo_request_prompt_tokens_bucket{le="524288"} 154
+gufo_request_prompt_tokens_bucket{le="1048576"} 154
+gufo_request_prompt_tokens_bucket{le="+Inf"} 154
+gufo_request_prompt_tokens_sum 840323
+gufo_request_prompt_tokens_count 154
+# HELP gufo_request_generation_tokens Generated tokens per successful request
+# TYPE gufo_request_generation_tokens histogram
+gufo_request_generation_tokens_bucket{le="1"} 0
+gufo_request_generation_tokens_bucket{le="2"} 0
+gufo_request_generation_tokens_bucket{le="4"} 6
+gufo_request_generation_tokens_bucket{le="8"} 6
+gufo_request_generation_tokens_bucket{le="16"} 8
+gufo_request_generation_tokens_bucket{le="32"} 20
+gufo_request_generation_tokens_bucket{le="64"} 34
+gufo_request_generation_tokens_bucket{le="128"} 42
+gufo_request_generation_tokens_bucket{le="256"} 50
+gufo_request_generation_tokens_bucket{le="512"} 137
+gufo_request_generation_tokens_bucket{le="1024"} 154
+gufo_request_generation_tokens_bucket{le="2048"} 154
+gufo_request_generation_tokens_bucket{le="4096"} 154
+gufo_request_generation_tokens_bucket{le="8192"} 154
+gufo_request_generation_tokens_bucket{le="16384"} 154
+gufo_request_generation_tokens_bucket{le="32768"} 154
+gufo_request_generation_tokens_bucket{le="65536"} 154
+gufo_request_generation_tokens_bucket{le="131072"} 154
+gufo_request_generation_tokens_bucket{le="262144"} 154
+gufo_request_generation_tokens_bucket{le="524288"} 154
+gufo_request_generation_tokens_bucket{le="1048576"} 154
+gufo_request_generation_tokens_bucket{le="+Inf"} 154
+gufo_request_generation_tokens_sum 50425
+gufo_request_generation_tokens_count 154
+# HELP gufo_request_params_n Number of completions requested per successful request
+# TYPE gufo_request_params_n histogram
+gufo_request_params_n_bucket{le="1"} 154
+gufo_request_params_n_bucket{le="+Inf"} 154
+gufo_request_params_n_sum 154
+gufo_request_params_n_count 154
+# HELP gufo_request_params_max_tokens Positive output token limit per successful request before engine caps, including configured defaults
+# TYPE gufo_request_params_max_tokens histogram
+gufo_request_params_max_tokens_bucket{le="1"} 0
+gufo_request_params_max_tokens_bucket{le="2"} 0
+gufo_request_params_max_tokens_bucket{le="4"} 5
+gufo_request_params_max_tokens_bucket{le="8"} 5
+gufo_request_params_max_tokens_bucket{le="16"} 6
+gufo_request_params_max_tokens_bucket{le="32"} 6
+gufo_request_params_max_tokens_bucket{le="64"} 8
+gufo_request_params_max_tokens_bucket{le="128"} 8
+gufo_request_params_max_tokens_bucket{le="256"} 30
+gufo_request_params_max_tokens_bucket{le="512"} 122
+gufo_request_params_max_tokens_bucket{le="1024"} 148
+gufo_request_params_max_tokens_bucket{le="2048"} 154
+gufo_request_params_max_tokens_bucket{le="4096"} 154
+gufo_request_params_max_tokens_bucket{le="8192"} 154
+gufo_request_params_max_tokens_bucket{le="16384"} 154
+gufo_request_params_max_tokens_bucket{le="32768"} 154
+gufo_request_params_max_tokens_bucket{le="65536"} 154
+gufo_request_params_max_tokens_bucket{le="131072"} 154
+gufo_request_params_max_tokens_bucket{le="262144"} 154
+gufo_request_params_max_tokens_bucket{le="524288"} 154
+gufo_request_params_max_tokens_bucket{le="1048576"} 154
+gufo_request_params_max_tokens_bucket{le="+Inf"} 154
+gufo_request_params_max_tokens_sum 69988
+gufo_request_params_max_tokens_count 154
+# HELP gufo_prefix_cache_queries_total Prompt tokens queried on successful cache-enabled admission
+# TYPE gufo_prefix_cache_queries_total counter
+gufo_prefix_cache_queries_total 840323
+# HELP gufo_prefix_cache_hits_total Prompt tokens reused on successful cache-enabled admission
+# TYPE gufo_prefix_cache_hits_total counter
+gufo_prefix_cache_hits_total 551949
+# HELP gufo_prompt_tokens_total Total prompt tokens admitted, including cached tokens
+# TYPE gufo_prompt_tokens_total counter
+gufo_prompt_tokens_total 840323
+# HELP gufo_request_success_total Successful requests by finish reason
+# TYPE gufo_request_success_total counter
+gufo_request_success_total{finished_reason="stop"} 73
+gufo_request_success_total{finished_reason="length"} 81
+# HELP gufo_request_preemptions_total Requests stopped to free shared session state
+# TYPE gufo_request_preemptions_total counter
+gufo_request_preemptions_total 0
+# HELP gufo_slot_prompt_tokens_total Prompt tokens prefilled by each session, excluding cache hits
+# TYPE gufo_slot_prompt_tokens_total counter
+gufo_slot_prompt_tokens_total{slot="0"} 282078
+gufo_slot_prompt_tokens_total{slot="1"} 1661
+gufo_slot_prompt_tokens_total{slot="2"} 1122
+gufo_slot_prompt_tokens_total{slot="3"} 1135
+gufo_slot_prompt_tokens_total{slot="4"} 598
+gufo_slot_prompt_tokens_total{slot="5"} 591
+gufo_slot_prompt_tokens_total{slot="6"} 590
+gufo_slot_prompt_tokens_total{slot="7"} 599
+# HELP gufo_slot_prefill_seconds_total Timed prefill work of each session's requests
+# TYPE gufo_slot_prefill_seconds_total counter
+gufo_slot_prefill_seconds_total{slot="0"} 109.97454937699999
+gufo_slot_prefill_seconds_total{slot="1"} 2.3027164109999996
+gufo_slot_prefill_seconds_total{slot="2"} 1.5651114460000002
+gufo_slot_prefill_seconds_total{slot="3"} 1.574030453
+gufo_slot_prefill_seconds_total{slot="4"} 0.81783116300000003
+gufo_slot_prefill_seconds_total{slot="5"} 0.80446044000000005
+gufo_slot_prefill_seconds_total{slot="6"} 0.79595768
+gufo_slot_prefill_seconds_total{slot="7"} 0.80949464199999999
+# HELP gufo_slot_generated_tokens_total Tokens generated by each session
+# TYPE gufo_slot_generated_tokens_total counter
+gufo_slot_generated_tokens_total{slot="0"} 27482
+gufo_slot_generated_tokens_total{slot="1"} 6574
+gufo_slot_generated_tokens_total{slot="2"} 3784
+gufo_slot_generated_tokens_total{slot="3"} 4056
+gufo_slot_generated_tokens_total{slot="4"} 2400
+gufo_slot_generated_tokens_total{slot="5"} 2025
+gufo_slot_generated_tokens_total{slot="6"} 2093
+gufo_slot_generated_tokens_total{slot="7"} 2011
+# HELP gufo_slot_decode_seconds_total Timed decode work of each session's requests
+# TYPE gufo_slot_decode_seconds_total counter
+gufo_slot_decode_seconds_total{slot="0"} 330.24420336899993
+gufo_slot_decode_seconds_total{slot="1"} 142.39986174000018
+gufo_slot_decode_seconds_total{slot="2"} 100.23769270200013
+gufo_slot_decode_seconds_total{slot="3"} 100.97138020200023
+gufo_slot_decode_seconds_total{slot="4"} 75.264409327999957
+gufo_slot_decode_seconds_total{slot="5"} 65.515081426000023
+gufo_slot_decode_seconds_total{slot="6"} 68.331533979000099
+gufo_slot_decode_seconds_total{slot="7"} 64.603145869000002
+# HELP gufo_slot_draft_tokens_total Draft tokens proposed by each session
+# TYPE gufo_slot_draft_tokens_total counter
+gufo_slot_draft_tokens_total{slot="0"} 22973
+gufo_slot_draft_tokens_total{slot="1"} 4432
+gufo_slot_draft_tokens_total{slot="2"} 2316
+gufo_slot_draft_tokens_total{slot="3"} 2648
+gufo_slot_draft_tokens_total{slot="4"} 1388
+gufo_slot_draft_tokens_total{slot="5"} 1149
+gufo_slot_draft_tokens_total{slot="6"} 1134
+gufo_slot_draft_tokens_total{slot="7"} 1144
+# HELP gufo_slot_draft_accepted_tokens_total Draft tokens accepted by each session
+# TYPE gufo_slot_draft_accepted_tokens_total counter
+gufo_slot_draft_accepted_tokens_total{slot="0"} 16386
+gufo_slot_draft_accepted_tokens_total{slot="1"} 3332
+gufo_slot_draft_accepted_tokens_total{slot="2"} 1808
+gufo_slot_draft_accepted_tokens_total{slot="3"} 1978
+gufo_slot_draft_accepted_tokens_total{slot="4"} 1081
+gufo_slot_draft_accepted_tokens_total{slot="5"} 880
+gufo_slot_draft_accepted_tokens_total{slot="6"} 908
+gufo_slot_draft_accepted_tokens_total{slot="7"} 885

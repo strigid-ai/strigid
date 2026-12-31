@@ -22,6 +22,7 @@ include/gufo/ext/experimental/low_rank.hpp
 include/gufo/ext/experimental/managed_alloc.hpp
 include/gufo/ext/experimental/npu.hpp
 include/gufo/ext/experimental/object_generation.hpp
+include/gufo/ext/experimental/prompt_views.hpp
 include/gufo/ext/experimental/rocblas_gemm.hpp
 include/gufo/ext/experimental/snapshot_transfer.hpp
 include/gufo/ext/experimental/state_memory.hpp
@@ -151,3 +152,4 @@ src/runtime/mem/remap_barrier.hpp
 src/runtime/mem/shared_rows.hpp
 src/runtime/quant/ggml_dequant.hpp
 src/runtime/quant/ggml_gemm.hpp
+src/runtime/speculative/prompt_views.hpp
