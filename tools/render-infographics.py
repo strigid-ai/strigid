@@ -102,7 +102,7 @@ def main() -> int:
             launch_kwargs["executable_path"] = chrome_path
         browser = pw.chromium.launch(**launch_kwargs)
         context = browser.new_context(
-            viewport={"width": 1440, "height": 1400},
+            viewport={"width": 1440, "height": 2200},
             device_scale_factor=2,
         )
         page = context.new_page()

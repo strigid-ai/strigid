@@ -9,7 +9,7 @@ Run **Mistral 5 Nano 95B** at **141+ tok/s** (**227–241 tok/s** on code edits)
 
 **141.3–241.4 tok/s** single-stream greedy (**243.7** max) · **229.4 tok/s** across 8 concurrent users (**254.7 tok/s** sustained decode) · **262k context** at **2,835 tok/s** prefill · **0.16–1.23 s** (`224²`–`1024²`) vision TTFT
 
-[**Quick Start →**](#quick-start) · [Benchmarks](#benchmarks) · [Architecture](docs/architecture-and-roadmap.md) · [Changelog](CHANGELOG.md)
+[**Quick Start →**](#quick-start) · [Spec Sheet](#spec-sheet) · [Benchmarks](#benchmarks) · [Architecture](docs/architecture-and-roadmap.md) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -20,6 +20,11 @@ Run **Mistral 5 Nano 95B** at **141+ tok/s** (**227–241 tok/s** on code edits)
 - **262k context and sub-second agent loops:** Cold prompts prefill at **2,657–2,835 tok/s** out to 100k+ tokens, while a demotion-safe 16 GiB RAM prompt cache keeps 38k-token coding-agent turn TTFT at **0.68 s** (**0.92 s** non-thinking tool turn, **30/30** schema-valid JSON, **80/80** multi-turn tool calls at **0.44 s** median), and `reasoning_effort: "none"` enforces **0 reasoning tokens** for auxiliary calls.
 - **Native vision and co-resident image generation on one port:** RDNA 3.5 WMMA ViT vision handles images in **0.16–1.23 s** (`224×224` to `1024×1024`), and an optional memory-arbitrated MiniMax-H3-Image sidecar serves `/v1/images/{generations,edits}` without unloading the 95B LLM (**0.30 s** chat resume).
 - **MIT open source:** Clean-room C++20/HIP and Rust engine built on [Gufo](https://github.com/gufo-org/gufo), bundled with streaming GGUF quantization (Linux & Windows MSVC), 11 GPU parity oracles, and reproducible Podman builds.
+
+<a id="spec-sheet"></a>
+<p align="center">
+  <img src="docs/assets/images/strigid-spec-sheet.png" alt="Strigid v0.8.0 Spec Sheet — Mistral 5 Nano 95B on AMD Strix Halo" width="540">
+</p>
 
 ---
 

@@ -1,0 +1,231 @@
+{
+  "version": "v0.8.0",
+  "date": "2026-12-31",
+  "model": {
+    "display_name": "Mistral 5 Nano 95B",
+    "checkpoint_id": "NemoChonk-Nano-95B-A7B",
+    "architecture": "95.2B total · 6.7B active MoE",
+    "quantization": "Native MXFP4 experts + surgical IQ4_NL / Q8_0 + MTP"
+  },
+  "hardware": {
+    "platform": "AMD Strix Halo · 128 GB LPDDR5X",
+    "apu": "Ryzen AI Max+ 395 · Radeon 8060S (gfx1151, 40 CUs)",
+    "bandwidth_roofline_gbs": 256.0,
+    "achieved_gemv_gbs": 248.4,
+    "achieved_roofline_pct": "97.0%",
+    "runtime": "ROCm 10.1 · C++20 / HIP + Rust · MIT"
+  },
+  "hero_kpis": [
+    {
+      "eyebrow": "1-USER SPEED",
+      "value": "241.4",
+      "unit": "tok/s",
+      "sub": "141.3 code · 156.6 tools",
+      "focal": true
+    },
+    {
+      "eyebrow": "8-USER SPEED",
+      "value": "229.4",
+      "unit": "tok/s",
+      "sub": "254.7 sustained decode",
+      "focal": false
+    },
+    {
+      "eyebrow": "FULL CONTEXT",
+      "value": "262k",
+      "unit": "tok",
+      "sub": "8 × 262k live slots",
+      "focal": false
+    }
+  ],
+  "single_user_speeds": {
+    "scale_max_toks": 255.0,
+    "rows": [
+      {
+        "label": "Agent File Edits",
+        "detail": "numbered / JSON tool",
+        "bar_toks": 241.4,
+        "display": "241.4 / 226.8 tok/s",
+        "tone": "focal"
+      },
+      {
+        "label": "Tool Calls & Code",
+        "detail": "greedy T=0",
+        "bar_toks": 156.6,
+        "display": "156.6 / 141.3 tok/s",
+        "tone": "charcoal"
+      },
+      {
+        "label": "Sampled Decode",
+        "detail": "coupled / top-k+p / top-p",
+        "bar_toks": 120.3,
+        "display": "120.3 / 113.5 / 95.9",
+        "tone": "slate"
+      },
+      {
+        "label": "Reasoning & Prose",
+        "detail": "greedy T=0",
+        "bar_toks": 112.5,
+        "display": "112.5 / 104.6 tok/s",
+        "tone": "slate"
+      },
+      {
+        "label": "Pure Autoregressive",
+        "detail": "spec off · 248.4 GB/s",
+        "bar_toks": 76.9,
+        "display": "76.9 tok/s (97% BW)",
+        "tone": "stone"
+      }
+    ]
+  },
+  "multi_user_speeds": {
+    "tiles": [
+      {
+        "users": "2 Users",
+        "mode": "greedy full-budget",
+        "wall": "158.8 tok/s",
+        "sub": "169.4 decode · 135.3 sampled"
+      },
+      {
+        "users": "4 Users",
+        "mode": "greedy full-budget",
+        "wall": "194.6 tok/s",
+        "sub": "211.3 decode · 161.8 sampled"
+      },
+      {
+        "users": "8 Users",
+        "mode": "greedy full-budget",
+        "wall": "229.4 tok/s",
+        "sub": "254.7 tok/s sustained decode",
+        "highlight": true
+      },
+      {
+        "users": "8 Users",
+        "mode": "sampled T=1 top-k+p",
+        "wall": "207.1 tok/s",
+        "sub": "228.7 decode · 199.7 pure top-p"
+      }
+    ]
+  },
+  "prompt_processing": [
+    {
+      "label": "Cold Prefill (8k / 32k)",
+      "value": "2,835 / 2,831 tok/s",
+      "sub": "2,657 tok/s at 100k tokens"
+    },
+    {
+      "label": "38k Warm Agent Turn",
+      "value": "0.68 s TTFT",
+      "sub": "0.92 s full tool turn (16 GiB cache)"
+    },
+    {
+      "label": "Native Vision (WMMA ViT)",
+      "value": "0.16–1.23 s TTFT",
+      "sub": "224² to 1024² (0.10 s cached)"
+    }
+  ],
+  "context_size": [
+    {
+      "label": "Native Context Window",
+      "value": "262,144 tokens",
+      "sub": "Full 262k RoPE + DSA attention"
+    },
+    {
+      "label": "Concurrent Active Slots",
+      "value": "8 × 262k sessions",
+      "sub": "Demand-paged KV · O(1) 262k copy index"
+    },
+    {
+      "label": "Max Output / Speculation",
+      "value": "32,768 tok / turn",
+      "sub": "2-stage MTP (74.7% accept, 1.53 ms)"
+    }
+  ],
+  "memory_128gb": {
+    "total_gib": 128.0,
+    "safety_floor_gib": 6.0,
+    "free_headline": "50.1 GiB Free",
+    "segments": [
+      {
+        "label": "95B Weights + Scales",
+        "short": "50.4G Weights",
+        "gib": 50.4,
+        "color": "#22252A"
+      },
+      {
+        "label": "BF16 Vision ViT",
+        "short": "3.1G ViT",
+        "gib": 3.1,
+        "color": "#C83A22"
+      },
+      {
+        "label": "Prompt RAM Cache",
+        "short": "16.0G Cache",
+        "gib": 16.0,
+        "color": "#5C6675"
+      },
+      {
+        "label": "OS + 8-Slot Demand KV",
+        "short": "8.4G OS/KV",
+        "gib": 8.4,
+        "color": "#B8B4A8"
+      },
+      {
+        "label": "Available Unified RAM",
+        "short": "50.1G Free",
+        "gib": 50.1,
+        "color": "#DFF0E5"
+      }
+    ]
+  },
+  "quality": [
+    {
+      "label": "Perplexity Δ vs Q8_0",
+      "value": "+0.20% Code · +0.68% Wiki",
+      "sub": "Pure-AR trunk (2.458 vs 2.453 code PPL)"
+    },
+    {
+      "label": "262k-Vocab KL & Top-1",
+      "value": "0.0137 KL · 94.7–96.4% Top-1",
+      "sub": "Full-vocab FP64 GPU divergence check"
+    },
+    {
+      "label": "Speculative & GPU Parity",
+      "value": "Lossless · 11/11 Oracles",
+      "sub": "0 diffs (batch, PackDense12, 2-bit bounds)"
+    },
+    {
+      "label": "Structured Output Gates",
+      "value": "30/30 JSON · 80/80 Tools",
+      "sub": "0.44 s median multi-turn tool latency"
+    }
+  ],
+  "api_features": [
+    {
+      "title": "OpenAI HTTP / SSE",
+      "detail": "/v1/chat/completions, /v1/models, /v1/tokenize, Prometheus /metrics"
+    },
+    {
+      "title": "Strict Thinking Control",
+      "detail": "reasoning_effort: none (0 thinking tokens) through low / medium / high"
+    },
+    {
+      "title": "Schema & Parallel Tools",
+      "detail": "Grammar-enforced json_schema + multi-turn parallel function calling"
+    },
+    {
+      "title": "1-Port Multimodal",
+      "detail": "Native ViT vision + co-resident MiniMax-H3-Image (/v1/images/*, 0.30 s resume)"
+    }
+  ],
+  "x_post": {
+    "header": "Strigid v0.8.0 for Mistral 5 Nano on AMD Strix Halo:",
+    "bullets": [
+      "Line-numbered edits 241.4 tok/s (+57.2%)",
+      "JSON tool edits 226.8 tok/s (+50.6%)",
+      "Code greedy 141.3 tok/s (+7.5%)",
+      "8-stream greedy 229.4 tok/s (+3.2%)"
+    ],
+    "url": "github.com/strigid-ai/strigid"
+  }
+}

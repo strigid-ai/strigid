@@ -20,6 +20,22 @@ All human contributors and coding agents working in this repository MUST follow 
 
 ## 3. Documentation & repository layout
 
-- All markdown documentation lives in `docs/` and MUST be linked in [`docs/index.md`](docs/index.md). The only markdown files in the repository root are `README.md` and `AGENTS.md`.
-- Collected upstream specs/configs go in `docs/assets/reference/`; benchmark outputs/summaries go in `docs/assets/generated/`; rendered diagrams/infographics go in `docs/assets/images/` with their canonical editable HTML sources in `docs/assets/images/src/`.
+- All markdown documentation lives in `docs/` and MUST be linked in [`docs/index.md`](docs/index.md). The only markdown files in the repository root are `README.md`, `CHANGELOG.md`, and `AGENTS.md`.
+- Collected upstream specs/configs go in `docs/assets/reference/`; benchmark outputs/summaries go in `docs/assets/generated/`; rendered diagrams/infographics go in `docs/assets/images/` with their canonical editable HTML/JSON sources in `docs/assets/images/src/`.
 - Build artefacts (`target/`, `build/`, `.build/`) and model weights stay gitignored outside `docs/`.
+
+## 4. Mandatory release deliverables (mobile spec sheet in `README.md` + X post draft)
+
+- **Programmatic mobile-friendly spec sheet on EVERY release:** Every release MUST update [`docs/assets/images/src/strigid-spec-sheet.json`](docs/assets/images/src/strigid-spec-sheet.json) across all 7 engine comparison categories (single-user speed, multi-user speed, prompt processing, context size, 128 GB memory footprint, quality/verification, and API/multimodal features), regenerate [`docs/assets/images/src/strigid-spec-sheet.html`](docs/assets/images/src/strigid-spec-sheet.html) via `python3 tools/generate-spec-sheet.py`, re-render [`docs/assets/images/strigid-spec-sheet.png`](docs/assets/images/strigid-spec-sheet.png) via `uv run --with playwright python3 tools/render-infographics.py --only strigid-spec-sheet`, and embed `docs/assets/images/strigid-spec-sheet.png` in [`README.md`](README.md) with matching `Strigid vX.Y.Z Spec Sheet` alt text (enforced mechanically by `tools/check-infographic-sync.py`). All spec sheets and infographics MUST remain 100% programmatically generated in repo code — never rely on cloud LLM image generation.
+- **Draft a sized X announcement (`<= 280` characters) after EVERY release:** For every release, update `x_post` in [`docs/assets/images/src/strigid-spec-sheet.json`](docs/assets/images/src/strigid-spec-sheet.json), validate its character count with `python3 tools/generate-spec-sheet.py --print-x-post` (strictly `<= 280` X-weighted and raw characters, no emojis, hashtags, or marketing fluff), and include the ready-to-copy X post in your release reply to the user alongside [`docs/assets/images/strigid-spec-sheet.png`](docs/assets/images/strigid-spec-sheet.png) using this exact format:
+
+```text
+Strigid vX.Y.Z for Mistral 5 Nano on AMD Strix Halo:
+
+• <Workload 1> <speed> tok/s (+<delta>%)
+• <Workload 2> <speed> tok/s (+<delta>%)
+• <Workload 3> <speed> tok/s (+<delta>%)
+• <Workload 4> <speed> tok/s (+<delta>%)
+
+github.com/strigid-ai/strigid
+```
