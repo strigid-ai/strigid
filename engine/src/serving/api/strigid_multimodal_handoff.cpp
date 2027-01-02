@@ -225,6 +225,91 @@ StrigidMemoryArbiter::StrigidMemoryArbiter(Config config, MemorySampler sampler,
       sampler_(std::move(sampler)),
       reliever_(std::move(reliever)) {}
 
+StrigidMemoryArbiter StrigidMemoryArbiter::WithTwoTierReliever(
+    Config config, MemorySampler sampler,
+    TwoTierPressureReliever two_tier_reliever) {
+  StrigidMemoryArbiter out(config, std::move(sampler), {});
+  out.two_tier_reliever_ = std::move(two_tier_reliever);
+  return out;
+}
+
+HostMemoryReliefWaitOptions HostMemoryReliefWaitOptions::FromEnv() noexcept {
+  HostMemoryReliefWaitOptions opts;
+  opts.max_wait_ms = EnvUint64("STRIGID_IMAGE_RELIEF_WAIT_MS", 15000);
+  opts.poll_ms = EnvUint64("STRIGID_IMAGE_RELIEF_POLL_MS", 200);
+  if (opts.poll_ms == 0)
+    opts.poll_ms = 200;
+  opts.initial_grace_ms =
+      EnvUint64("STRIGID_IMAGE_RELIEF_INITIAL_GRACE_MS", 4000);
+  opts.stagnant_ms = EnvUint64("STRIGID_IMAGE_RELIEF_STAGNANT_MS", 3000);
+  opts.floor_settled_ms =
+      EnvUint64("STRIGID_IMAGE_RELIEF_FLOOR_SETTLED_MS", 1000);
+  return opts;
+}
+
+std::uint64_t WaitForHostMemoryRelief(
+    std::uint64_t required_avail_bytes, std::uint64_t desired_avail_bytes,
+    const StrigidMemoryArbiter::MemorySampler& sampler,
+    const std::function<void(std::uint64_t target_avail_bytes)>& request_fn,
+    const std::function<void(std::chrono::milliseconds)>& sleep_fn,
+    HostMemoryReliefWaitOptions opts) {
+  const std::uint64_t desired =
+      std::max(desired_avail_bytes, required_avail_bytes);
+  std::uint64_t last_avail =
+      sampler ? sampler().value_or(0) : 0;
+  if (last_avail >= desired)
+    return last_avail;
+
+  if (opts.poll_ms == 0)
+    opts.poll_ms = 200;
+  const std::uint64_t max_ticks = std::max<std::uint64_t>(
+      1, (opts.max_wait_ms + opts.poll_ms - 1) / opts.poll_ms);
+  const auto sleep_dur = std::chrono::milliseconds(opts.poll_ms);
+
+  bool saw_progress = false;
+  std::uint64_t stagnant_ms_acc = 0;
+  std::uint64_t elapsed_ms = 0;
+
+  for (std::uint64_t tick = 0; tick < max_ticks; ++tick) {
+    if (request_fn)
+      request_fn(desired);
+    if (sleep_fn) {
+      sleep_fn(sleep_dur);
+    } else {
+      std::this_thread::sleep_for(sleep_dur);
+    }
+    elapsed_ms += opts.poll_ms;
+
+    const std::uint64_t now_avail =
+        sampler ? sampler().value_or(last_avail) : last_avail;
+    if (now_avail >= desired)
+      return now_avail;
+
+    if (now_avail > last_avail + opts.progress_step_bytes) {
+      last_avail = now_avail;
+      saw_progress = true;
+      stagnant_ms_acc = 0;
+    } else {
+      stagnant_ms_acc += opts.poll_ms;
+    }
+
+    if (now_avail >= required_avail_bytes) {
+      if (elapsed_ms >= opts.floor_settled_ms &&
+          stagnant_ms_acc >= opts.floor_settled_ms) {
+        return now_avail;
+      }
+    } else {
+      const std::uint64_t max_stagnant =
+          saw_progress ? opts.stagnant_ms
+                       : (opts.initial_grace_ms + opts.stagnant_ms);
+      if (stagnant_ms_acc >= max_stagnant) {
+        return now_avail;
+      }
+    }
+  }
+  return sampler ? sampler().value_or(last_avail) : last_avail;
+}
+
 StrigidMemoryArbiter::AdmitResult StrigidMemoryArbiter::CheckAndPrepare(
     std::uint64_t estimated_job_bytes,
     std::uint64_t relief_headroom_bytes) const {
@@ -242,8 +327,12 @@ StrigidMemoryArbiter::AdmitResult StrigidMemoryArbiter::CheckAndPrepare(
   const std::uint64_t desired =
       std::max(config_.target_free_bytes,
                required_floor + relief_headroom_bytes);
-  if (*avail < desired && reliever_) {
-    reliever_(desired - *avail);
+  if (*avail < desired && (two_tier_reliever_ || reliever_)) {
+    if (two_tier_reliever_) {
+      two_tier_reliever_(required_floor, desired);
+    } else {
+      reliever_(desired - *avail);
+    }
     res.trimmed_cache = true;
     if (auto after = sampler_(); after.has_value()) {
       avail = after;

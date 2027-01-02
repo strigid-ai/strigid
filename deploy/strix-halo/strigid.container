@@ -46,12 +46,15 @@ Environment=STRIGID_NEMOCHONK_DEFAULT_EFFORT=low
 # Optional 128 MiB OS-page-cached n-gram table (safe to leave set; ignored if file is absent):
 Environment=STRIGID_NGRAM_PATH=/models/nemochonk.sngram
 # Optional co-resident MiniMax-H3-Image hand-off via `strigid-image.service`
-# (joins this container's isolated network namespace on 127.0.0.1:18733):
+# (joins this container's isolated network namespace on 127.0.0.1:18733;
+# 26624 MiB = 26 GiB cold job estimate matches `sd-server --offload-to-cpu --vae-tiling`,
+# giving a 32 GiB MemAvailable floor above the 6 GiB host memory guard):
 # Environment=STRIGID_HARD_RAM_FLOOR_MIB=6144
+# Environment=STRIGID_IMAGE_COLD_RAM_MIB=26624
 # Environment=STRIGID_IMAGE_FREE_TARGET_MIB=16384
 # Environment=STRIGID_IMAGE_BACKEND_URL=http://127.0.0.1:18733
 # Environment=STRIGID_IMAGE_MODEL_ID=minimax-h3-image
-# Default v0.7.0 model is Aggressive IQ4_NL mixed-dense (MXFP4 experts + IQ4_NL GDP/dense/output + Q8_0 MQA/routers/latents/DSA/LM-head);
+# Default v0.8.1 model is Aggressive IQ4_NL mixed-dense (MXFP4 experts + IQ4_NL GDP/dense/output + Q8_0 MQA/routers/latents/DSA/LM-head);
 # pass NemoChonk-Nano-95B-A7B-Preview-MXFP4-Q8_0-MTP.gguf instead for the full 8-bit Q8_0 dense configuration.
 Exec=serve --host 0.0.0.0 --port 8735 --sessions 8 --max-request-bytes 33554432 --api-key-file /run/strigid-api-keys llm --model /models/NemoChonk-Nano-95B-A7B-Preview-MXFP4-IQ4NL-Aggressive-MTP.gguf --mmproj /models/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf --served-model-name nemochonk-nano-95b-a7b --accept-any-model --context 262144 --max-tokens 32768 --reasoning-budget 2048 --thinking-answer-room 1024 --cache-ram-bytes 17179869184 --speculative mtp
 StopTimeout=120

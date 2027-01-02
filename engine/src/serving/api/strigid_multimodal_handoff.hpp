@@ -39,6 +39,8 @@ class StrigidMemoryArbiter {
 public:
   using MemorySampler = std::function<std::optional<std::uint64_t>()>;
   using PressureReliever = std::function<void(std::uint64_t bytes_needed)>;
+  using TwoTierPressureReliever = std::function<void(
+      std::uint64_t required_avail_bytes, std::uint64_t desired_avail_bytes)>;
 
   struct Config {
     std::uint64_t hard_floor_bytes{static_cast<std::uint64_t>(6144) * 1024 *
@@ -60,6 +62,10 @@ public:
       MemorySampler sampler = &ReadHostMemAvailableBytes,
       PressureReliever reliever = {});
 
+  [[nodiscard]] static StrigidMemoryArbiter WithTwoTierReliever(
+      Config config, MemorySampler sampler,
+      TwoTierPressureReliever two_tier_reliever);
+
   [[nodiscard]] AdmitResult CheckAndPrepare(
       std::uint64_t estimated_job_bytes = 0,
       std::uint64_t relief_headroom_bytes = 0) const;
@@ -70,7 +76,40 @@ private:
   Config config_;
   MemorySampler sampler_;
   PressureReliever reliever_;
+  TwoTierPressureReliever two_tier_reliever_;
 };
+
+/// Tuning options for polling asynchronous scheduler-thread prompt-cache
+/// eviction (`TextRunnerPool::RequestHostMemoryReserve`, applied on `Idle()`).
+struct HostMemoryReliefWaitOptions {
+  std::uint64_t max_wait_ms{15000};
+  std::uint64_t poll_ms{200};
+  std::uint64_t initial_grace_ms{4000};
+  std::uint64_t stagnant_ms{3000};
+  std::uint64_t floor_settled_ms{1000};
+  std::uint64_t progress_step_bytes{static_cast<std::uint64_t>(64) << 20};
+
+  static HostMemoryReliefWaitOptions FromEnv() noexcept;
+};
+
+/// Polls asynchronous host-RAM/GTT prompt-cache pressure relief until:
+///   1. `MemAvailable >= desired_avail_bytes` (returns immediately),
+///   2. `MemAvailable >= required_avail_bytes` and progress has settled for
+///      `floor_settled_ms` (default 1.0 s) — fast-admitting once all
+///      reclaimable cache has freed and the safety floor is satisfied without
+///      waiting for unreachable extra headroom, or
+///   3. While still below `required_avail_bytes`, no `>64 MiB` gain occurs for
+///      `initial_grace_ms + stagnant_ms` before first progress (default 7.0 s,
+///      covering an in-flight chat decode step + first ROCm GTT `hipFree`) or
+///      for `stagnant_ms` after progress begins (default 3.0 s, covering
+///      multi-pass 1.0–1.6 s `hipFree` calls across `Idle()` ticks), or
+///      `max_wait_ms` (default 15.0 s) expires.
+std::uint64_t WaitForHostMemoryRelief(
+    std::uint64_t required_avail_bytes, std::uint64_t desired_avail_bytes,
+    const StrigidMemoryArbiter::MemorySampler& sampler,
+    const std::function<void(std::uint64_t target_avail_bytes)>& request_fn,
+    const std::function<void(std::chrono::milliseconds)>& sleep_fn = {},
+    HostMemoryReliefWaitOptions opts = HostMemoryReliefWaitOptions::FromEnv());
 
 /// Hand-off service for `POST /v1/images/generations` and
 /// `POST /v1/images/edits` backed by `MiniMax-H3-Image` (`sd-server` `#2324`

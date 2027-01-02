@@ -414,6 +414,80 @@ void TestMemoryArbiter() {
   const auto denied = tight_arbiter.CheckAndPrepare(0);
   assert(!denied.allowed);
   assert(denied.reason.find("6 GiB host memory floor") != std::string::npos);
+
+  // Asynchronous two-tier host memory relief (`WaitForHostMemoryRelief`):
+  //   (a) Strix Halo concurrent-chat + multi-pass ROCm GTT `hipFree` scenario:
+  //       Starts at 30 GiB (< 40 GiB required floor, 56 GiB desired); an active
+  //       chat decode step delays `Idle()` for 3.6 s (18 ticks x 200 ms), then
+  //       pass 1 frees cache to 34 GiB after 1.2 s (`hipFree` > 600 ms!), and
+  //       pass 2 frees cache to 42 GiB (>= 40 GiB required, < 56 GiB desired)
+  //       1.4 s later. Must wait through both passes and fast-settle 1.0 s
+  //       (5 ticks) after reaching 42 GiB, admitting the image job!
+  using gufo::server::HostMemoryReliefWaitOptions;
+  using gufo::server::WaitForHostMemoryRelief;
+  HostMemoryReliefWaitOptions wait_opts;
+  wait_opts.max_wait_ms = 15000;
+  wait_opts.poll_ms = 200;
+  wait_opts.initial_grace_ms = 4000;
+  wait_opts.stagnant_ms = 3000;
+  wait_opts.floor_settled_ms = 1000;
+
+  std::uint64_t async_avail = 30 * kGiB;
+  std::uint64_t sim_ms = 0;
+  std::uint64_t last_requested_target = 0;
+  bool simulate_release = true;
+  auto async_arbiter = StrigidMemoryArbiter::WithTwoTierReliever(
+      StrigidMemoryArbiter::Config{
+          .hard_floor_bytes = 6 * kGiB,
+          .target_free_bytes = 16 * kGiB,
+      },
+      [&] { return std::optional<std::uint64_t>(async_avail); },
+      [&](std::uint64_t req_avail, std::uint64_t des_avail) {
+        (void)WaitForHostMemoryRelief(
+            req_avail, des_avail,
+            [&] { return std::optional<std::uint64_t>(async_avail); },
+            [&](std::uint64_t target) { last_requested_target = target; },
+            [&](std::chrono::milliseconds dt) {
+              sim_ms += static_cast<std::uint64_t>(dt.count());
+              if (simulate_release) {
+                if (sim_ms >= 6200) {
+                  async_avail = 42 * kGiB;
+                } else if (sim_ms >= 4800) {
+                  async_avail = 34 * kGiB;
+                }
+              }
+            },
+            wait_opts);
+      });
+  const auto async_admitted =
+      async_arbiter.CheckAndPrepare(34 * kGiB, 16 * kGiB);
+  assert(async_admitted.allowed);
+  assert(async_admitted.trimmed_cache);
+  assert(last_requested_target == 56 * kGiB);
+  assert(*async_admitted.available_bytes == 42 * kGiB);
+  // 6,200 ms to reach 42 GiB + 1,000 ms floor_settled_ms = 7,200 ms (< 15,000 ms max).
+  assert(sim_ms == 7200);
+
+  //   (b) Genuine non-reclaimable shortfall (stays at 30 GiB with 0 progress):
+  //       Exits cleanly at `initial_grace_ms + stagnant_ms` (7,000 ms) and
+  //       refuses admission below the 40 GiB floor.
+  simulate_release = false;
+  async_avail = 30 * kGiB;
+  sim_ms = 0;
+  const auto async_denied =
+      async_arbiter.CheckAndPrepare(34 * kGiB, 16 * kGiB);
+  assert(!async_denied.allowed);
+  assert(sim_ms == 7000);
+
+  //   (c) Already above required floor (44 GiB >= 40 GiB, < 56 GiB desired)
+  //       with 0 reclaimable cache: settles after `floor_settled_ms` (1,000 ms)
+  //       and admits without waiting 7–15 s.
+  async_avail = 44 * kGiB;
+  sim_ms = 0;
+  const auto already_safe =
+      async_arbiter.CheckAndPrepare(34 * kGiB, 16 * kGiB);
+  assert(already_safe.allowed);
+  assert(sim_ms == 1000);
 }
 
 void TestImageHandoffAndVisionRelay() {
