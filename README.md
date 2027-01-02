@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Target: AMD Strix Halo gfx1151](https://img.shields.io/badge/AMD_Strix_Halo-gfx1151_(Radeon_8060S)-ED1C24.svg)](docs/strix-halo-build-and-benchmark-guide.md)
 [![Runtime: ROCm 10.1 HIP + Rust](https://img.shields.io/badge/ROCm_10.1-C%2B%2B20_%2F_HIP_%2B_Rust-444444.svg)](docs/architecture-and-roadmap.md)
-[![Release: v0.8.0](https://img.shields.io/badge/Release-v0.8.0-2ea44f.svg)](https://github.com/strigid-ai/strigid/releases)
+[![Release: v0.8.1](https://img.shields.io/badge/Release-v0.8.1-2ea44f.svg)](https://github.com/strigid-ai/strigid/releases)
 
 Run **Mistral 5 Nano 95B** at **141+ tok/s** (**227–241 tok/s** on code edits) on a 128 GB AMD Strix Halo system with an OpenAI-compatible API, native vision, and optional co-resident image generation.
 
@@ -73,7 +73,7 @@ curl -fsS http://127.0.0.1:8080/v1/chat/completions \
 
 **Production deployment:** Use the hardened systemd Podman Quadlet in [`deploy/strix-halo/strigid.container`](deploy/strix-halo/strigid.container) for Bearer token auth, isolated networking, and optional co-resident MiniMax-H3-Image serving.
 
-![Strigid v0.8.0 — AMD Strix Halo (gfx1151) Inference Engine Infographic](docs/assets/images/strigid-infographic.png)
+![Strigid v0.8.1 — AMD Strix Halo (gfx1151) Inference Engine Infographic](docs/assets/images/strigid-infographic.png)
 
 ---
 
@@ -109,7 +109,7 @@ Evaluated on v0.5.0 in pure trunk-only autoregressive mode (speculation off, ful
 
 | Path | Description |
 |---|---|
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version summary of releases and benchmark milestones (`v0.1.0` through `v0.8.0`) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version summary of releases and benchmark milestones (`v0.1.0` through `v0.8.1`) |
 | [`docs/strix-halo-build-and-benchmark-guide.md`](docs/strix-halo-build-and-benchmark-guide.md) | BIOS/kernel 120 GiB GTT setup, weight download and quantization, `.sngram` builder, and Quadlet setup |
 | [`docs/architecture-and-roadmap.md`](docs/architecture-and-roadmap.md) | Clean-room provenance, HIP megakernel design, wave32 bandwidth tables, memory budget, and roadmap |
 | [`docs/2026-12-31-strigid-v080-gfx1151-benchmark-results.md`](docs/2026-12-31-strigid-v080-gfx1151-benchmark-results.md) | Full v0.8.0 counterbalanced A/B/B/A validation report (`LoadOnce`, `top-p`/`top-k` `ScreenHead`, 2-stage MTP, `PromptViews`) |

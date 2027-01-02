@@ -1462,33 +1462,19 @@ HttpServer::HttpServer(
           images_ == nullptr
               ? std::make_shared<StrigidImageHandoffService>(
                     StrigidImageHandoffService::Options::FromEnv(),
-                    StrigidMemoryArbiter(
+                    StrigidMemoryArbiter::WithTwoTierReliever(
                         StrigidMemoryArbiter::Config::FromEnv(),
                         &ReadHostMemAvailableBytes,
                         [weak_backend = std::weak_ptr<TextGenerationBackend>(
-                             backend_)](std::uint64_t shortfall_bytes) {
+                             backend_)](std::uint64_t required_avail,
+                                        std::uint64_t desired_avail) {
                           if (auto b = weak_backend.lock()) {
-                            const auto start_avail =
-                                ReadHostMemAvailableBytes().value_or(0);
-                            const std::uint64_t target_avail =
-                                start_avail + shortfall_bytes;
-                            std::uint64_t last_avail = start_avail;
-                            int stagnant_ticks = 0;
-                            for (int tick = 0; tick < 13; ++tick) {
-                              b->request_host_memory_relief(target_avail);
-                              std::this_thread::sleep_for(
-                                  std::chrono::milliseconds(200));
-                              const auto now_avail =
-                                  ReadHostMemAvailableBytes().value_or(0);
-                              if (now_avail >= target_avail)
-                                break;
-                              if (now_avail > last_avail + (64ULL << 20)) {
-                                last_avail = now_avail;
-                                stagnant_ticks = 0;
-                              } else if (tick >= 5 && ++stagnant_ticks >= 3) {
-                                break;
-                              }
-                            }
+                            (void)WaitForHostMemoryRelief(
+                                required_avail, desired_avail,
+                                &ReadHostMemAvailableBytes,
+                                [&b](std::uint64_t target_avail) {
+                                  b->request_host_memory_relief(target_avail);
+                                });
                           }
                         }))
               : nullptr),

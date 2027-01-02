@@ -1,9 +1,9 @@
-# Build Strigid v0.8.0 (Gufo v0.46+ LoadOnce non-temporal decode loads on IQ4_NL/Q8_0/MXFP4, top-p/top-k bounded ScreenHead, 2-stage MTP draft shortlist, PackDense12 routers, line-numbered/JSON PromptViews, 16-WGP side stream)
+# Build Strigid v0.8.1 (Gufo v0.46+ LoadOnce non-temporal decode loads on IQ4_NL/Q8_0/MXFP4, top-p/top-k bounded ScreenHead, 2-stage MTP draft shortlist, PackDense12 routers, line-numbered/JSON PromptViews, 16-WGP side stream, two-tier async StrigidMemoryArbiter relief)
 # targeting AMD Strix Halo (gfx1151, Radeon 8060S) on Linux x86_64 using Gufo's
 # pinned Nix + Cachix ROCm 10.1.0 toolchain (with rocr-fixed-cwsr-rocm10.patch).
 #
 # Build on a Strix Halo host (--network=host uses host egress; --memory=32g protects live workloads):
-#   sudo podman build --network=host --memory=32g -t localhost/strigid:v0.8.0 -f deploy/strix-halo/Containerfile .
+#   sudo podman build --network=host --memory=32g -t localhost/strigid:v0.8.1 -f deploy/strix-halo/Containerfile .
 
 FROM docker.io/nixos/nix:latest AS builder
 RUN printf '%s\n' \

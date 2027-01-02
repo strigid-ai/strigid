@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Strigid v0.8.0 — Strix Halo (gfx1151) Inference Engine Infographic</title>
+<title>Strigid v0.8.1 — Strix Halo (gfx1151) Inference Engine Infographic</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
@@ -623,7 +623,7 @@
         <div class="eyebrow">MIT Open Source · Clean-Room Gufo v0.45+ &amp; IQ4_NL LoadOnce Fusion · ROCm 10.1 C++20 / HIP + Rust · Linux &amp; Windows Support</div>
         <div class="title-row">
           <h1>Strigid</h1>
-          <span class="version-tag">v0.8.0 · gfx1151</span>
+          <span class="version-tag">v0.8.1 · gfx1151</span>
         </div>
         <p class="subtitle">
           Roofline-optimised inference engine for <strong>Mistral 5 Nano</strong> (<span class="mono">NemoChonk-Nano-95B-A7B</span>, 95.2B total / 6.7B active) with non-temporal <span class="mono">LoadOnce</span> <strong>IQ4_NL + Q8_0</strong> megakernels (<strong>248.4 GB/s</strong>, 97% roofline), 2-bit-bounded <span class="mono">top-p/top-k</span> RaBitQ screen, 2-stage MTP shortlist, <span class="mono">PromptViews</span> 15-token copies, WMMA ViT, and co-resident <strong>MiniMax-H3-Image</strong> on 128 GB <strong>AMD Strix Halo</strong>.
@@ -867,7 +867,7 @@
 
       <ul class="bullet-list">
         <li><strong>1.32× Faster WMMA 30-Layer HIP ViT:</strong> RDNA 3.5 WMMA tiles + between-layer <code>YieldFn</code> serve uncached <code>224²–1024²</code> images in <code>0.16–1.23 s</code> (<code>0.10 s</code> cached).</li>
-        <li><strong>Demotion-Safe Cache + MiniMax-H3-Image:</strong> Preserves queued prompt checkpoints under RAM pressure + trims cache in <code>&lt;0.8 s</code> for <code>1024×1024</code> diffusion (<code>0.30 s</code> chat resume).</li>
+        <li><strong>Two-Tier Memory Arbiter + MiniMax-H3-Image:</strong> Waits through active decode + multi-pass GTT cache release &amp; fast-admits <code>1024×1024</code> diffusion above the <code>6 GiB</code> floor (<code>0.30 s</code> chat resume).</li>
       </ul>
     </div>
   </section>
